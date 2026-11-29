@@ -47,30 +47,30 @@ window/live worker/config/simulation/logs/benchmark GUI paths.
 | pipeline | static activation / moving / multi / disappear / reappear / resolution change (1 id) / 2000-frame session (≤2 ids) / no-hold gating / stale rejection | all pass |
 
 ### Benchmark (synthetic, CPU, 1280×720)
-Clean artifact: `benchmarks/bench-20261129-122832-147-b557f3df.json` (one
-representative run; FPS varies run-to-run on a shared CPU). All values below are
-measured, not estimated.
+Clean artifact: `benchmarks/bench-20261129-130201-549-933eedc6.json` (one
+representative run at commit `933eedc`; FPS varies run-to-run on a shared CPU). All
+values below are measured, not estimated.
 
-| Scenario | Frames | Measured FPS | Det match | Activation | Ids | P50 ms |
-|---|---|---|---|---|---|---|
-| static | 300 | 146.9 | 1.000 | 0.99 | 1 | 2.40 |
-| moving | 400 | 146.4 | 1.000 | 1.00 | 1 | 2.39 |
-| multi | 400 | 141.8 | 1.000 | 1.00 | 3 | 2.67 |
-| direction_change | 400 | 149.1 | 1.000 | 1.00 | 1 | 2.39 |
-| partial_occlusion | 300 | 146.6 | 1.000 | 0.99 | 1 | 2.39 |
-| close_targets | 300 | 141.5 | 1.000 | 0.99 | 2 | 2.55 |
-| disappear | 200 | 153.4 | 1.000 | 0.29 | 1 | 2.18 |
-| reappear | 200 | 148.7 | 1.000 | 0.84 | 1 | 2.39 |
-| resolution_change | 300 | 123.5 | 1.000 | 0.99 | 1 | 2.39 |
-| long_session | 2000 | 145.4 | 0.973 | 1.00 | 2 | 2.53 |
+| Scenario | Frames | Measured FPS | Det match | Activation | Ids | Continuity | P50 ms |
+|---|---|---|---|---|---|---|---|
+| static | 300 | 144.3 | 1.000 | 0.99 | 1 | 0.993 | 2.40 |
+| moving | 400 | 147.8 | 1.000 | 0.99 | 1 | 0.995 | 2.40 |
+| multi | 400 | 142.6 | 1.000 | 0.99 | 3 | 0.995 | 2.68 |
+| direction_change | 400 | 148.1 | 1.000 | 0.99 | 1 | 0.995 | 2.40 |
+| partial_occlusion | 300 | 144.6 | 1.000 | 0.99 | 1 | 0.993 | 2.42 |
+| close_targets | 300 | 145.2 | 1.000 | 0.99 | 2 | 0.993 | 2.57 |
+| disappear | 200 | 152.3 | 1.000 | 0.29 | 1 | 0.967 | 2.22 |
+| reappear | 200 | 143.5 | 1.000 | 0.84 | 1 | 0.988 | 2.43 |
+| resolution_change | 300 | 122.9 | 1.000 | 0.99 | 1 | 0.993 | 2.41 |
+| long_session | 2000 | 144.8 | 0.973 | 1.00 | 2 | 0.972 | 2.54 |
 
 Long-session match is 0.973 (3890/4000): the colour-blob detector fuses two
 same-coloured opponents into one blob while they overlap, so the second truth box is
-temporarily unmatched. The tracker now preserves both ids across that merge
-(`max_lost_ms=1000`), and the 2000-frame session yields 2 ids for 2 bots (previously
-4). Resolution changes now yield 1 id for 1 bot (previously 3) thanks to Kalman state
-rescaling. `disappear` activation is 0.29 because the target is absent for the second
-half by design.
+temporarily unmatched. The tracker keeps 2 confirmed ids for 2 bots, with 2 id
+switches and 1 fragmentation over 2000 frames (the merge is the residual failure
+mode; it is measured, not hidden). Resolution changes yield 1 id for 1 bot thanks to
+Kalman state rescaling. `disappear` activation is 0.29 because the target is absent
+for the second half by design.
 
 ### Controller comparison (simulated 100 px step, dt=10 ms)
 | Controller | Settle | Overshoot | Final error |
@@ -104,7 +104,7 @@ Full evidence is in `docs/quality-audit.md`. Summary:
 | Capture abstraction + synthetic + replay | **Done** | tests, benchmark |
 | WGC / DXGI capture | **Not done** | needs Windows 11 + game; adapter raises explicit error |
 | Real CV detection (blob) | **Done** | detection checks |
-| YOLO inference | **Partial** | post-processing tested; inference unvalidated (no model/runtime) |
+| YOLO inference | **Partial** | CPU inference tested with a generated ONNX fixture; no real model/accuracy claim |
 | RT-DETR / pose / head model | **Not done** | documented, not implemented |
 | Head estimation + confidence | **Done (synthetic)** | checks; shape completion needs prior full box; pose not validated |
 | Tracking (Kalman + ByteTrack) | **Done** | checks; measured motion limits documented |

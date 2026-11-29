@@ -96,7 +96,7 @@ On Linux headless use `QT_QPA_PLATFORM=offscreen`; the Qt runtime also needs `li
 
 - **Tests:** 184 passed (175 headless + 9 GUI/offscreen).
 - **Validation:** 27/27 checks passed (`docs/validation-report.md`).
-- **Benchmark:** 141–153 measured FPS end-to-end (capture→detect→track→math),
+- **Benchmark:** 123–152 measured FPS end-to-end (capture→detect→track→math),
   detection match rate 1.000 on 9/10 scenarios and 0.973 over the 2000-frame
   long session; P50 total latency ≈ 2.4–2.7 ms (one representative run; see
   `benchmarks/`).
