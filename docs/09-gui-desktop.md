@@ -1,0 +1,103 @@
+# AimLab desktop application (PySide6)
+
+## What this is
+
+`src/aimlab/gui/` is a real Qt desktop front-end over the existing pipeline. It does
+not reimplement computer vision, tracking or math. Every number it displays comes
+from `MetricsSnapshot` or `ProcessResult` produced by a real frame; the only
+simulation in the UI is the controller step-response page, which is labelled as a
+controller-dynamics simulation and uses the same controller classes as the pipeline.
+
+## Process and thread model
+
+```
+GUI thread                         Worker QThread
+----------                         --------------
+MainWindow                         RunWorker.run()
+  AimLabController  <-- signals --    build_pipeline()
+    latest_snapshot                   source.open()
+    latest_result                     source.read()
+    latest_frame                      pipeline.process_frame()
+                                      pipeline.snapshot()
+```
+
+- `RunWorker` owns the pipeline and frame source. It emits `preview`, `stats`,
+  `info_ready`, `error` and `run_finished` through Qt signals.
+- `AimLabController` owns the config and the `QThread`, and exposes the latest
+  values for pages that are opened later.
+- `stop()` sets the worker's stop event and waits up to 5 s. The worker closes the
+  source then the pipeline in `finally`.
+- The GUI never calls `detect()`, `process_frame()` or `read()` on the GUI thread.
+- `BenchmarkWorker` runs scenarios sequentially in its own `QThread`; it is separate
+  from the live pipeline and the UI warns if both would run at once.
+
+## Pages and real data
+
+| Page | Data source | What is real |
+|---|---|---|
+| Dashboard | `MetricsSnapshot`, `ProcessResult` | FPS, P50/P95/P99, CPU/RAM, detections, tracks, target head, error, controller step, assist state |
+| Capture | `SourceInfo` | backend, resolution, reported FPS, `validated_here`, `validated_on_target`; WGC/DXGI fail explicitly |
+| Detection | live snapshot + `inspect_onnx_model` | backend, threshold, inference P50, count, ONNX inputs/outputs/opset/providers |
+| Tracking | `ProcessResult.tracks` | per-track id, state, box, confidence, head confidence, hits/misses, target lock |
+| Aim Controller | `simulate_step_response` | settle time, overshoot, final error, convergence, plotted trajectory |
+| Settings | `AppConfig` schema | every field with its Pydantic description as a tooltip; atomic save with backup |
+| Logs | `logging` records + `build_diagnostic_report` | live records, export, redacted diagnostic JSON |
+| Benchmark | `evaluate_scenario` | 10 mandatory scenarios, measured FPS/latency/match/continuity/ID metrics, JSON/CSV/HTML export |
+
+The Dashboard's hold checkbox is the documented activation input for this harness:
+it is the player's voluntary hold. The software never fires. With the default
+`counts_per_degree = 0` the correction is uncalibrated, so no mouse command is
+applied; the recording sink still records the computed correction.
+
+## Running
+
+```bash
+python -m aimlab.gui                 # desktop app
+python -m aimlab.gui --no-onboarding # skip first-run dialog
+python -m aimlab.gui --config path/to/config.yaml
+python -m aimlab.gui --reset-onboarding
+```
+
+On Linux CI/headless use `QT_QPA_PLATFORM=offscreen`. Qt's `libEGL` is a system
+dependency; this repository's Linux container supplies it through
+`/home/openhands/qtlibs/usr/lib/x86_64-linux-gnu/` for local runs.
+
+## Configuration and profiles
+
+- Default user config: `%LOCALAPPDATA%\AimLab\config\config.yaml` on Windows;
+  `~/.local/share/aimlab/config/config.yaml` on Linux.
+- First launch copies `config/default.yaml`; later launches never overwrite it.
+- Every save is atomic and leaves a timestamped `*.backup-*.yaml`.
+- Profiles live in `<config-dir>/profiles/<name>.yaml` and are validated names.
+- Import/export uses YAML; invalid schema values are rejected before writing.
+- The Settings page is generated from `AppConfig.model_fields`, so a new schema
+  field appears automatically with its description.
+
+## Diagnostics and privacy
+
+`build_diagnostic_report` redacts replay paths, window titles, model paths, the game
+API endpoint and the log path. It contains versions, providers, config hash,
+counters and recent errors. It does not include image content. See
+`tests/unit/test_diagnostics.py`.
+
+## Validation performed here
+
+- 186 tests pass in the Linux container (including 9 GUI tests).
+- GUI tests instantiate the full window, run a 30-frame synthetic pipeline, read the
+  Dashboard cards, exercise Settings save/backup, run controller simulation,
+  execute `BenchmarkWorker` directly, verify log delivery and verify onboarding
+  state.
+- The Qt window has been instantiated and rendered with `QT_QPA_PLATFORM=offscreen`.
+  It has **not** been visually inspected on a Windows 11 display.
+
+## Known GUI limitations
+
+1. Windows display rendering and DPI scaling are not validated here; validate on
+   the target.
+2. WGC/DXGI capture buttons are present but starting them raises
+   `NotValidatedOnTargetError`; no fake frames are generated.
+3. GPU/VRAM cards show `n/a` when no telemetry source exists; they are never
+   estimated.
+4. The benchmark page runs one scenario at a time and stops only between scenarios.
+5. A running pipeline must be stopped before starting a benchmark to avoid CPU
+   contention.

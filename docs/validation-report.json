@@ -1,0 +1,388 @@
+{
+  "meta": {
+    "timestamp": "2026-11-29T13:06:51Z",
+    "git_sha": "62b1f27789b4ccfbfd321a4da327be312be7a823",
+    "git_dirty": false,
+    "version": "0.1.0",
+    "config_hash": "96b3ccf987028e9d19c8b43ce7c95165c800c42b55f424824dcff6208a8c5ea9",
+    "config": {
+      "version": 1,
+      "capture": {
+        "source": "synthetic",
+        "width": 1280,
+        "height": 720,
+        "target_fps": 120.0,
+        "replay_path": "",
+        "loop": true,
+        "stale_ms": 1000.0,
+        "window_title": ""
+      },
+      "detection": {
+        "backend": "color_blob",
+        "conf_threshold": 0.35,
+        "nms_iou": 0.5,
+        "model_path": "",
+        "input_size": 640,
+        "class_names": [
+          "person"
+        ],
+        "class_ids": [
+          0
+        ],
+        "blob_hsv_low": [
+          0,
+          120,
+          90
+        ],
+        "blob_hsv_high": [
+          12,
+          255,
+          255
+        ],
+        "blob_min_area": 80
+      },
+      "tracking": {
+        "high_thresh": 0.5,
+        "low_thresh": 0.1,
+        "match_iou": 0.3,
+        "center_gate": 0.5,
+        "max_lost": 30,
+        "max_lost_ms": 1000.0,
+        "min_hits": 3,
+        "kalman_std_weight_position": 0.05,
+        "kalman_std_weight_velocity": 0.00625
+      },
+      "head": {
+        "mode": "anatomical",
+        "anatomical_ratio": 0.14,
+        "min_conf": 0.3,
+        "smoothing_alpha": 0.5,
+        "smoothing_window": 5,
+        "shape_completion": true,
+        "shape_tolerance": 0.15,
+        "shape_history": 5,
+        "shape_conf_factor": 0.9
+      },
+      "target": {
+        "mode": "auto",
+        "zone_radius_px": 300.0,
+        "max_dist_px": 600.0,
+        "lock_ms": 250.0,
+        "w_distance": 1.0,
+        "w_confidence": 0.5,
+        "w_stability": 0.3,
+        "switch_margin": 0.15
+      },
+      "math": {
+        "controller": "pid",
+        "kp": 0.35,
+        "ki": 0.0,
+        "kd": 0.05,
+        "integral_clamp": 200.0,
+        "deadzone_px": 1.5,
+        "max_step_px": 60.0,
+        "max_speed_px_s": 4000.0,
+        "curve": "ease_out_quad",
+        "fov_h_deg": 103.0,
+        "fov_v_deg": null,
+        "counts_per_degree": 30.0
+      },
+      "control": {
+        "backend": "recording",
+        "endpoint": "",
+        "max_counts_per_tick": 2000.0,
+        "require_player_hold": true
+      },
+      "performance": {
+        "analysis_fps": 120.0,
+        "metrics_window": 600
+      },
+      "logging": {
+        "level": "INFO",
+        "file": ""
+      }
+    },
+    "environment": {
+      "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+      "machine": "x86_64",
+      "python": "3.13.15",
+      "hardware": {
+        "cpu_count": 4,
+        "ram_total_mb": 15990.5,
+        "onnx_providers": [
+          "AzureExecutionProvider",
+          "CPUExecutionProvider"
+        ],
+        "selected_providers": [
+          "CPUExecutionProvider",
+          "AzureExecutionProvider"
+        ],
+        "has_cuda": false,
+        "has_directml": false
+      }
+    },
+    "packages": {
+      "aimlab": "0.1.0",
+      "python": "3.13.15",
+      "numpy": "2.5.5",
+      "cv2": "5.1.0",
+      "pydantic": "2.14.4",
+      "scipy": "1.18.1",
+      "psutil": "7.2.2",
+      "PIL": "13.0.0",
+      "yaml": "6.0.4",
+      "pytest": "9.2.0",
+      "onnxruntime": "1.32.0"
+    }
+  },
+  "summary": {
+    "total": 27,
+    "passed": 27,
+    "failed": 0
+  },
+  "checks": [
+    {
+      "module": "math",
+      "name": "p_gain",
+      "expected": "50.0",
+      "tolerance": "1e-6",
+      "measured": "50.000000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "math",
+      "name": "deadzone",
+      "expected": "0.0",
+      "tolerance": "0",
+      "measured": "0.000000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "math",
+      "name": "p_convergence",
+      "expected": "converged, final<1px",
+      "tolerance": "-",
+      "measured": "converged=True, final=0.0000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "math",
+      "name": "p_overshoot",
+      "expected": "0.0",
+      "tolerance": "1e-6",
+      "measured": "0.000000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "math",
+      "name": "pixel_to_counts",
+      "expected": "50.0",
+      "tolerance": "1e-6",
+      "measured": "50.000000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "tracking",
+      "name": "single_id_stable",
+      "expected": "1 unique id",
+      "tolerance": "exact",
+      "measured": "1 ids",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "tracking",
+      "name": "occlusion_reappearance",
+      "expected": "same id",
+      "tolerance": "exact",
+      "measured": "same=True",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "tracking",
+      "name": "two_targets_two_ids",
+      "expected": "2 ids",
+      "tolerance": "exact",
+      "measured": "2 ids",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "head",
+      "name": "anatomical_offset",
+      "expected": "y=171.20",
+      "tolerance": "1e-6",
+      "measured": "y=171.200000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "head",
+      "name": "low_conf_rejected",
+      "expected": "head absent",
+      "tolerance": "-",
+      "measured": "has_head=False",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "head",
+      "name": "smoothing_reduces_jitter",
+      "expected": "smooth_std < raw_std",
+      "tolerance": "-",
+      "measured": "smooth=1.028 raw=3.482",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "head",
+      "name": "shape_completion_top",
+      "expected": "head_y error<1px",
+      "tolerance": "1.0",
+      "measured": "err=0.00px, conf=0.873",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "target",
+      "name": "nearest",
+      "expected": "id=2",
+      "tolerance": "exact",
+      "measured": "id=2",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "target",
+      "name": "zone_excludes",
+      "expected": "id=2",
+      "tolerance": "exact",
+      "measured": "id=2",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "target",
+      "name": "lock_then_switch",
+      "expected": "lock then switch",
+      "tolerance": "-",
+      "measured": "locked->id2",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "detection",
+      "name": "single_bbox_width",
+      "expected": "40 +/-3",
+      "tolerance": "3px",
+      "measured": "n=1, w=41.0",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "detection",
+      "name": "multi_count",
+      "expected": "3",
+      "tolerance": "exact",
+      "measured": "3",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "detection",
+      "name": "occluded_lower_conf",
+      "expected": "< 0.9",
+      "tolerance": "-",
+      "measured": "0.620",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "pipeline",
+      "name": "static_activation",
+      "expected": "act>0.5, valid, match>0.9",
+      "tolerance": "-",
+      "measured": "act=0.99, match=1.00",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "pipeline",
+      "name": "moving_detection",
+      "expected": "match>0.8, act>0.3",
+      "tolerance": "-",
+      "measured": "match=1.00, act=0.99",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "pipeline",
+      "name": "multi_tracks",
+      "expected": "3 ids, match>0.95",
+      "tolerance": "exact",
+      "measured": "3 ids, match=1.00",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "pipeline",
+      "name": "disappear_lost",
+      "expected": "invalid + target_lost",
+      "tolerance": "-",
+      "measured": "valid=False, state=target_lost",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "pipeline",
+      "name": "reappear_same_id",
+      "expected": "stability=1.0",
+      "tolerance": "-",
+      "measured": "stability=1.0",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "pipeline",
+      "name": "resolution_change",
+      "expected": "300 frames, match>0.9, 1 id",
+      "tolerance": "-",
+      "measured": "n=300, match=1.00, ids=1",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "pipeline",
+      "name": "long_session",
+      "expected": "2000 frames, match>0.9, <=2 ids",
+      "tolerance": "-",
+      "measured": "n=2000, match=0.97, ids=2",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "pipeline",
+      "name": "no_hold_no_activation",
+      "expected": "act=0.0",
+      "tolerance": "1e-9",
+      "measured": "act=0.000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "pipeline",
+      "name": "stale_rejected",
+      "expected": "dropped=True",
+      "tolerance": "-",
+      "measured": "dropped=True",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

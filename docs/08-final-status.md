@@ -1,0 +1,158 @@
+# Final status — what is done, what is measured, what is not
+
+## Environment of record
+
+Headless Linux container, CPU only, no display, no GPU, no game, no network capture.
+All numbers below were produced **here**. They say nothing about Windows, GPU
+inference, or the real game until re-measured on target.
+
+## Delivered
+
+- `src/aimlab/` — 15 subpackages, typed contracts, pipeline, async runner, CLI.
+- `tests/` — 186 tests (unit + synthetic + replay + GUI/offscreen).
+- `config/default.yaml` — generated, documented, hash-stable.
+- `docs/01..10` — audit, proposed architecture, blocking questions, detailed
+  architecture, interface contracts, detection comparison, controller comparison,
+  this status, GUI architecture, packaging, plus `docs/quality-audit.md`.
+- `packaging/` — PyInstaller spec, portable-zip build script and WiX MSI script.
+- `docs/validation-report.{md,json}` — 27 automatic checks.
+- `benchmarks/bench-*.{json,md}` — 10 scenarios, reproducible metadata.
+- `scripts/` — install/run for Windows and Linux.
+
+## Verification evidence (all run, not estimated)
+
+### Automated tests
+```
+186 passed
+```
+Covers contracts, config backup/hash, controllers, aim engine, analysis, Kalman
+(including resolution rescale), ByteTrack (fast motion, time-based loss, occlusion
+re-identification, merge survival), head (including shape completion), target,
+preprocess, synthetic scene, scenarios, capture, detection (blob + YOLO
+post-processing incl. class filter/clip/per-class NMS), assist machine, metrics,
+state bus, logging, meta, pipeline E2E, replay E2E, threaded runner, benchmark writer,
+ONNX model inspection + fixture inference, diagnostics redaction, and the PySide6
+window/live worker/config/simulation/logs/benchmark GUI paths.
+
+### Automatic validation — 27/27 passed
+`docs/validation-report.md`. Highlights:
+
+| Module | Check | Measured |
+|---|---|---|
+| math | P gain / deadzone / convergence / overshoot / pixel→counts / vertical FOV | exact |
+| tracking | 1 stable id / same id after gap / 2 ids for 2 targets | pass |
+| head | anatomical offset / low-conf rejected / smoothing reduces jitter / top-occlusion shape completion | 1.03 vs 3.48 px std; head error < 1 px after completion |
+| target | nearest / zone / lock-then-switch | pass |
+| detection | single bbox width / 3 targets / occluded lower conf | w=41, 3, 0.62 |
+| pipeline | static activation / moving / multi / disappear / reappear / resolution change (1 id) / 2000-frame session (≤2 ids) / no-hold gating / stale rejection | all pass |
+
+### Benchmark (synthetic, CPU, 1280×720)
+Clean artifact: `benchmarks/bench-20261129-130536-083-2ea4d827.json` (one
+representative run at commit `2ea4d82`; FPS varies run-to-run on a shared CPU). All
+values below are measured, not estimated.
+
+| Scenario | Frames | Measured FPS | Det match | Activation | Ids | Continuity | P50 ms |
+|---|---|---|---|---|---|---|---|
+| static | 300 | 145.5 | 1.000 | 0.99 | 1 | 0.993 | 2.43 |
+| moving | 400 | 146.7 | 1.000 | 0.99 | 1 | 0.995 | 2.45 |
+| multi | 400 | 138.6 | 1.000 | 0.99 | 3 | 0.995 | 2.73 |
+| direction_change | 400 | 143.9 | 1.000 | 0.99 | 1 | 0.995 | 2.43 |
+| partial_occlusion | 300 | 148.4 | 1.000 | 0.99 | 1 | 0.993 | 2.42 |
+| close_targets | 300 | 144.6 | 1.000 | 0.99 | 2 | 0.993 | 2.58 |
+| disappear | 200 | 151.4 | 1.000 | 0.29 | 1 | 0.967 | 2.23 |
+| reappear | 200 | 148.5 | 1.000 | 0.84 | 1 | 0.988 | 2.44 |
+| resolution_change | 300 | 113.7 | 1.000 | 0.99 | 1 | 0.993 | 2.48 |
+| long_session | 2000 | 142.7 | 0.973 | 1.00 | 2 | 0.972 | 2.61 |
+
+Long-session match is 0.973 (3890/4000): the colour-blob detector fuses two
+same-coloured opponents into one blob while they overlap, so the second truth box is
+temporarily unmatched. The tracker keeps 2 confirmed ids for 2 bots, with 2 id
+switches and 1 fragmentation over 2000 frames (the merge is the residual failure
+mode; it is measured, not hidden). Resolution changes yield 1 id for 1 bot thanks to
+Kalman state rescaling. `disappear` activation is 0.29 because the target is absent
+for the second half by design.
+
+### Controller comparison (simulated 100 px step, dt=10 ms)
+| Controller | Settle | Overshoot | Final error |
+|---|---|---|---|
+| P | 110 ms | 0.00 px | 0.000 px |
+| PID | 620 ms | 19.00 px | 0.000 px |
+| interpolation | 580 ms | 0.00 px | 0.000 px |
+| curve (ease-out) | 290 ms | 0.00 px | 0.000 px |
+
+### Quality audit — real defects fixed
+
+Full evidence is in `docs/quality-audit.md`. Summary:
+
+| Defect | Before | After |
+|---|---|---|
+| PID/interp ignored `Frame.dt` | forced `1/analysis_fps` | per-frame `dt`, exposed in `ProcessResult` |
+| Vertical aim used horizontal FOV | −17.8 % vertical counts at 16:9 | per-axis FOV (explicit or rectilinear) |
+| YOLO post-processing | no class filter, global NMS, unclipped boxes | `class_ids`, per-class NMS, clip before scale |
+| Fast motion / frame-rate loss | 30 fps @1000 px/s fragmented; `max_lost` frame-based | centre gate; `max_lost_ms=1000` |
+| Two-bot merge | 4 ids for 2 bots (2000 frames) | 2 ids |
+| Resolution change | 3 ids for 1 bot | 1 id (Kalman rescale) |
+| Top-occluded head | +28.5 px (25 %), +56.9 px (50 %) | < 1 px after shape completion |
+| Runner lifecycle | possible hang/leak on open failure | `finally` close + completion flag |
+| Logging config | never applied | wired, idempotent |
+| Config backup collision | same-second backup overwritten | counter suffix |
+
+## Status matrix
+
+| Requirement | Status | Evidence / blocker |
+|---|---|---|
+| Capture abstraction + synthetic + replay | **Done** | tests, benchmark |
+| WGC / DXGI capture | **Not done** | needs Windows 11 + game; adapter raises explicit error |
+| Real CV detection (blob) | **Done** | detection checks |
+| YOLO inference | **Partial** | CPU inference tested with a generated ONNX fixture; no real model/accuracy claim |
+| RT-DETR / pose / head model | **Not done** | documented, not implemented |
+| Head estimation + confidence | **Done (synthetic)** | checks; shape completion needs prior full box; pose not validated |
+| Tracking (Kalman + ByteTrack) | **Done** | checks; measured motion limits documented |
+| Target selection + lock + zone | **Done** | checks |
+| Math engine + 4 controllers | **Done** | checks + comparison |
+| Player-held activation | **Done** | no-hold gating check; no fire path exists |
+| Movement controller (real game) | **Not done** | needs official input API |
+| Async architecture + staleness | **Done** | threaded runner + stale check |
+| Metrics P50/P95/P99 + CPU/RAM | **Done** | benchmark |
+| GPU/VRAM metrics | **Not available** | reported as `None` |
+| GUI (8 pages) | **Done, tested offscreen** | live pipeline worker, config editor, benchmarks; Windows display/DPI not validated |
+| Config persistence + backup + hash | **Done** | tests |
+| 10 real scenarios | **Done (synthetic)** | benchmark |
+| End-to-end on real game | **Not done** | needs Windows target + game |
+| Docs, scripts, tests, benchmarks, logs | **Done** | this repo |
+
+## Explicit non-claims
+
+- No claim that aim assist works in the real game; the input adapter is unimplemented.
+- No claim of Windows/GPU performance; numbers are Linux CPU synthetic.
+- No claim that the colour-blob detector detects people; it does not.
+- No fabricated GPU/VRAM numbers.
+- No fabricated GUI screenshots; the GUI is real and tested offscreen, but its Windows
+  visual/DPI behaviour is not yet validated.
+
+## Reproduce everything
+
+```bash
+pip install -e ".[dev,gui,onnx]"
+pytest -q
+python -m aimlab.cli validate
+python -m aimlab.cli benchmark
+python -m aimlab.cli controllers
+```
+
+## To finish on the Windows target
+
+1. **Capture:** implement `capture/windows.py` (WGC primary, DXGI fallback); validate
+   FPS/latency at the game's real resolution and refresh.
+2. **Detection:** record a labelled clip, run it through `ReplaySource`, and benchmark
+   YOLO/pose/RT-DETR per `docs/06-detection-model-comparison.md`.
+3. **Head:** enable `head.mode=pose` and compare head-point error vs anatomical.
+4. **Calibration:** measure `counts_per_degree` on target; set it in config (never
+   guess). Until then `counts=None` and no command is applied.
+5. **Input:** implement `control/game_api.py` against the documented API; verify the
+   command actually moves the in-game crosshair.
+6. **End-to-end:** run the 12-step validation from the brief and record each step.
+7. **GUI:** validate the implemented desktop UI on a Windows 11 display and at
+   non-100% DPI; build the PyInstaller zip and MSI with `packaging/`.
+8. **Re-run** `aimlab validate` and `aimlab benchmark` on target and replace the
+   synthetic tables above with target numbers.

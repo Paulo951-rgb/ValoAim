@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6.QtWidgets")
+
+from aimlab.config.loader import load_config
+from aimlab.gui.onboarding import FirstRunDialog
+from aimlab.gui.workers import BenchmarkWorker
+
+
+def _wait_until(qapp, predicate, timeout: float = 12.0) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        qapp.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.01)
+    qapp.processEvents()
+    return predicate()
+
+
+def test_window_has_all_pages(window, qapp):
+    assert len(window.pages) == 8
+    assert [b.text() for b in window.nav_buttons] == [
+        "Dashboard", "Capture", "Detection", "Tracking", "Aim Controller",
+        "Settings", "Logs", "Benchmark",
+    ]
+    window.nav_buttons[3].click()
+    qapp.processEvents()
+    assert window.stack.currentIndex() == 3
+
+
+def test_live_synthetic_run_reaches_dashboard(window, controller, qapp):
+    controller.start("synthetic", "multi", hold=True, max_frames=30)
+    assert _wait_until(qapp, lambda: not controller.running and controller.latest_snapshot is not None)
+    snap = controller.latest_snapshot
+    assert snap is not None
+    assert snap.n_detections > 0
+    assert snap.detect_fps > 0
+    assert controller.latest_result is not None
+    assert window.pages[0].cards["fps"].value.text() != "—"
+    assert window.pages[0].target_values["state"].text() in {
+        "inactive", "available", "active", "invalid_target", "target_lost",
+    }
+    controller.stop()
+    qapp.processEvents()
+
+
+def test_controller_can_restart_after_finished(controller, qapp):
+    for _ in range(2):
+        controller.start("synthetic", "static", hold=True, max_frames=5)
+        assert _wait_until(qapp, lambda: not controller.running and controller.latest_snapshot is not None)
+        assert controller._thread is None
+        assert controller._worker is None
+
+
+def test_windows_capture_fails_with_explicit_reason(controller, qapp):
+    controller.start("wgc", "static", hold=True, max_frames=1)
+    assert _wait_until(qapp, lambda: controller.last_error is not None, timeout=8.0)
+    assert "Windows 11" in controller.last_error or "not implemented" in controller.last_error
+    assert _wait_until(qapp, lambda: not controller.running, timeout=5.0)
+
+
+def test_config_page_roundtrip(window, controller, qapp, tmp_path):
+    page = window.pages[5]
+    editor = next(e for e in page.editors if e.path == ("math", "kp"))
+    editor.widget.setValue(0.42)
+    cfg = page._collect()
+    assert cfg.math.kp == pytest.approx(0.42, abs=1e-6)
+    page._save()
+    assert controller.config_path is not None
+    saved = load_config(controller.config_path)
+    assert saved.math.kp == pytest.approx(0.42, abs=1e-6)
+    assert list(Path(controller.config_path).parent.glob("*.backup-*.yaml"))
+
+
+def test_simulation_uses_real_controller_classes(window, qapp):
+    page = window.pages[4]
+    page._run_selected()
+    assert page.table.rowCount() == 1
+    page._compare()
+    assert page.table.rowCount() == 4
+    assert len(page.plot._series) == 4
+
+
+def test_benchmark_worker_measures_and_exports(tmp_path, qapp, window):
+    from aimlab.config.schema import AppConfig
+
+    worker = BenchmarkWorker(AppConfig(), ["static", "multi"], max_frames=8)
+    reports = []
+    finished = []
+    worker.result.connect(reports.append)
+    worker.benchmark_finished.connect(finished.append)
+    worker.run()
+    assert len(reports) == 2
+    assert len(finished) == 1
+    assert all(r.n_frames == 8 for r in reports)
+
+    page = window.pages[7]
+    page.results = {r.name: r.to_dict() for r in reports}
+    json_path = tmp_path / "out.json"
+    csv_path = tmp_path / "out.csv"
+    html_path = tmp_path / "out.html"
+    page.export_json(json_path)
+    page.export_csv(csv_path)
+    page.export_html(html_path)
+    assert '"results"' in json_path.read_text(encoding="utf-8")
+    assert "static" in csv_path.read_text(encoding="utf-8")
+    assert "<table>" in html_path.read_text(encoding="utf-8")
+
+
+def test_logs_page_receives_records(window, qapp):
+    page = window.pages[6]
+    logger = logging.getLogger("aimlab.gui.test")
+    logger.setLevel(logging.INFO)
+    logger.info("hello from a real log record")
+    qapp.processEvents()
+    assert page.table.rowCount() >= 1
+    assert "hello from a real log record" in page.table.item(page.table.rowCount() - 1, 3).text()
+
+
+def test_onboarding_exposes_limits(window):
+    dialog = FirstRunDialog(window)
+    assert dialog.skip_check is not None
+    assert dialog.start_demo is False
+    dialog._accept_demo()
+    assert dialog.start_demo is True
