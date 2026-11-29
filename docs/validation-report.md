@@ -1,11 +1,11 @@
 # Validation report
 
-- Timestamp: 2026-11-29T13:39:30Z
-- Version: 0.1.0  (git febf4753b361)
-- Config hash: 29d4842d468860e994309353c8219dbfd2b065ccc3f860d0a7ec7268f4d7fe12
+- Timestamp: 2026-11-29T14:40:02Z
+- Version: 0.1.0  (git 2a6ac157ac3f)
+- Config hash: 78d7a89d74379317bb2ec27e563dc2280c978422c8fd9534b42176148688b170
 - Platform: Linux-6.8.0-1055-gke-x86_64-with-glibc2.41
 
-**Summary: 32/32 passed, 0 failed.**
+**Summary: 34/34 passed, 0 failed.**
 
 | Module | Check | Expected | Tolerance | Measured | Result |
 |---|---|---|---|---|---|
@@ -41,3 +41,5 @@
 | pipeline | long_session | 2000 frames, match>0.9, <=2 ids | - | n=2000, match=0.97, ids=2 | PASS |
 | pipeline | no_hold_no_activation | act=0.0 | 1e-9 | act=0.000 | PASS |
 | pipeline | stale_rejected | dropped=True | - | dropped=True | PASS |
+| generic | class_name_sidecar | alpha,beta | exact | alpha,beta | PASS |
+| generic | offline_analysis | 1 frame, >=1 detection, artifact | - | frames=1, detections=1 | PASS |

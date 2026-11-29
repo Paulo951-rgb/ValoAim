@@ -1,10 +1,10 @@
 {
   "meta": {
-    "timestamp": "2026-11-29T13:39:30Z",
-    "git_sha": "febf4753b361c9a4252c2b40c0ac493a0f218bcf",
+    "timestamp": "2026-11-29T14:40:02Z",
+    "git_sha": "2a6ac157ac3f33a5aa7731b84464a13a6f8faadd",
     "git_dirty": false,
     "version": "0.1.0",
-    "config_hash": "29d4842d468860e994309353c8219dbfd2b065ccc3f860d0a7ec7268f4d7fe12",
+    "config_hash": "78d7a89d74379317bb2ec27e563dc2280c978422c8fd9534b42176148688b170",
     "config": {
       "version": 1,
       "capture": {
@@ -32,12 +32,10 @@
         "model_path": "",
         "input_size": 640,
         "provider": "",
-        "class_names": [
-          "person"
-        ],
-        "class_ids": [
-          0
-        ],
+        "model_family": "auto",
+        "class_names": [],
+        "class_names_file": "",
+        "class_ids": [],
         "keypoint_names": [
           "nose",
           "left_eye",
@@ -135,7 +133,11 @@
       },
       "performance": {
         "analysis_fps": 120.0,
-        "metrics_window": 600
+        "metrics_window": 600,
+        "intra_op_threads": 0,
+        "inter_op_threads": 0,
+        "execution_mode": "sequential",
+        "graph_optimization": "all"
       },
       "logging": {
         "level": "INFO",
@@ -176,8 +178,8 @@
     }
   },
   "summary": {
-    "total": 32,
-    "passed": 32,
+    "total": 34,
+    "passed": 34,
     "failed": 0
   },
   "checks": [
@@ -466,6 +468,24 @@
       "expected": "dropped=True",
       "tolerance": "-",
       "measured": "dropped=True",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "generic",
+      "name": "class_name_sidecar",
+      "expected": "alpha,beta",
+      "tolerance": "exact",
+      "measured": "alpha,beta",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "generic",
+      "name": "offline_analysis",
+      "expected": "1 frame, >=1 detection, artifact",
+      "tolerance": "-",
+      "measured": "frames=1, detections=1",
       "passed": true,
       "detail": ""
     }
