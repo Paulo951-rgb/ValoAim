@@ -48,12 +48,13 @@ def vertical_fov_deg(fov_h_deg: float, frame_width: int, frame_height: int) -> f
     """Derive vertical FOV from horizontal FOV and aspect ratio (rectilinear camera).
 
     Using the horizontal deg/px for the vertical axis underestimates vertical motion
-    on a 16:9 frame by ~17.8% (the correct vertical scale is ~21.7% larger). Games that expose an independent vertical FOV can set
-    ``AimParams.fov_v_deg`` instead.
+    on a 16:9 frame by ~17.8% (the correct vertical scale is ~21.7% larger). Games
+    that expose an independent vertical FOV can set ``AimParams.fov_v_deg`` instead.
     """
     if frame_width <= 0 or frame_height <= 0:
         raise ValueError("frame dimensions must be positive")
-    return math.degrees(2.0 * math.atan(math.tan(math.radians(fov_h_deg) / 2.0) * frame_height / frame_width))
+    tan_v = math.tan(math.radians(fov_h_deg) / 2.0) * frame_height / frame_width
+    return math.degrees(2.0 * math.atan(tan_v))
 
 
 def pixels_to_counts_axis(step_px: float, deg_per_px_value: float, counts_per_degree: float) -> float | None:
