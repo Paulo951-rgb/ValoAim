@@ -97,25 +97,25 @@ downloaded explicitly with `scripts/fetch_test_assets.py`; they are not committe
 
 | Input | FPS | P50 | P95 | P99 | Mean detections |
 |---:|---:|---:|---:|---:|---:|
-| 320 | 72.45 | 13.38 ms | 15.93 ms | 16.22 ms | 7.63 |
-| 480 | 33.68 | 29.38 ms | 31.62 ms | 34.17 ms | 7.15 |
-| 640 | 19.44 | 50.76 ms | 56.52 ms | 58.54 ms | 7.01 |
+| 320 | 73.97 | 13.33 ms | 14.21 ms | 15.22 ms | 7.63 |
+| 480 | 33.22 | 29.56 ms | 32.87 ms | 33.85 ms | 7.15 |
+| 640 | 19.65 | 50.34 ms | 54.92 ms | 59.01 ms | 7.01 |
 
-Artifact: `benchmarks/real-bench-20261129-143324-068.{json,md}`.
+Artifact: `benchmarks/real-bench-20261129-144201-461.{json,md}`.
 
 ### Full analysis at 640 (`--class-ids 0`)
 
 ```
-frames=120  processing_fps=16.724
+frames=120  processing_fps=17.209
 detections=601  unique_track_ids=11
-total p50=50.864 ms  p95=84.945 ms  p99=86.487 ms
-detect p50=50.174 ms  p95=84.223 ms  p99=85.768 ms
+total p50=51.276 ms  p95=60.238 ms  p99=84.959 ms
+detect p50=50.568 ms  p95=59.627 ms  p99=84.127 ms
 annotated.mp4: 120 frames, 768x576
 ```
 
 ### Pose at 640 on `bus.jpg`
 
-4 detections, 3 tracks, 17 COCO keypoints per detection, detection P50 110.8 ms
+4 detections, 3 tracks, 17 COCO keypoints per detection, detection P50 70.2 ms
 (one-frame run; startup included in total). The fixed 640 input is applied
 automatically.
 

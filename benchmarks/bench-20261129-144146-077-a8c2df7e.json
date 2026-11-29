@@ -1,0 +1,824 @@
+{
+  "meta": {
+    "timestamp": "2026-11-29T14:41:12Z",
+    "git_sha": "a8c2df7edb26886bce007a8e29173e19b666fa1b",
+    "git_dirty": false,
+    "version": "0.1.0",
+    "config_hash": "8b11fd33da52c2a93f88c34665654aa82f9b825a3617e40a18535f986b9acb4e",
+    "config": {
+      "version": 1,
+      "capture": {
+        "source": "synthetic",
+        "width": 1280,
+        "height": 720,
+        "target_fps": 120.0,
+        "replay_path": "",
+        "loop": true,
+        "stale_ms": 30.0,
+        "window_title": "",
+        "capture_region": [],
+        "capture_timeout_ms": 1000.0,
+        "monitor_index": 0,
+        "device_index": 0,
+        "output_index": 0,
+        "cursor_capture": false,
+        "draw_border": false
+      },
+      "detection": {
+        "backend": "color_blob",
+        "task": "detect",
+        "conf_threshold": 0.35,
+        "nms_iou": 0.5,
+        "model_path": "",
+        "input_size": 640,
+        "provider": "",
+        "model_family": "auto",
+        "class_names": [],
+        "class_names_file": "",
+        "class_ids": [],
+        "keypoint_names": [
+          "nose",
+          "left_eye",
+          "right_eye",
+          "left_ear",
+          "right_ear",
+          "left_shoulder",
+          "right_shoulder",
+          "left_elbow",
+          "right_elbow",
+          "left_wrist",
+          "right_wrist",
+          "left_hip",
+          "right_hip",
+          "left_knee",
+          "right_knee",
+          "left_ankle",
+          "right_ankle"
+        ],
+        "blob_hsv_low": [
+          0,
+          120,
+          90
+        ],
+        "blob_hsv_high": [
+          12,
+          255,
+          255
+        ],
+        "blob_min_area": 80
+      },
+      "tracking": {
+        "high_thresh": 0.5,
+        "low_thresh": 0.1,
+        "match_iou": 0.3,
+        "center_gate": 0.5,
+        "max_lost": 30,
+        "max_lost_ms": 1000.0,
+        "min_hits": 3,
+        "kalman_std_weight_position": 0.05,
+        "kalman_std_weight_velocity": 0.00625,
+        "camera_motion": false,
+        "cmc_max_size": 320,
+        "cmc_min_response": 0.1
+      },
+      "head": {
+        "mode": "anatomical",
+        "anatomical_ratio": 0.14,
+        "min_conf": 0.3,
+        "smoothing_alpha": 0.5,
+        "smoothing_window": 5,
+        "shape_completion": true,
+        "shape_tolerance": 0.15,
+        "shape_history": 5,
+        "shape_conf_factor": 0.9
+      },
+      "target": {
+        "mode": "auto",
+        "zone_radius_px": 300.0,
+        "max_dist_px": 600.0,
+        "lock_ms": 250.0,
+        "w_distance": 1.0,
+        "w_confidence": 0.5,
+        "w_stability": 0.3,
+        "w_visibility": 0.3,
+        "max_misses": 8,
+        "min_head_conf": 0.3,
+        "switch_margin": 0.15
+      },
+      "math": {
+        "controller": "pid",
+        "kp": 0.35,
+        "ki": 0.0,
+        "kd": 0.05,
+        "integral_clamp": 200.0,
+        "deadzone_px": 1.5,
+        "max_step_px": 60.0,
+        "max_speed_px_s": 4000.0,
+        "curve": "ease_out_quad",
+        "time_based": true,
+        "reference_fps": 120.0,
+        "prediction_ms": 0.0,
+        "fov_h_deg": 103.0,
+        "fov_v_deg": null,
+        "counts_per_degree": 0.0
+      },
+      "control": {
+        "backend": "recording",
+        "endpoint": "",
+        "http_timeout_ms": 250.0,
+        "auth_token": "",
+        "max_counts_per_tick": 2000.0,
+        "require_player_hold": true,
+        "activation_key": "mouse_right"
+      },
+      "performance": {
+        "analysis_fps": 120.0,
+        "metrics_window": 600,
+        "intra_op_threads": 0,
+        "inter_op_threads": 0,
+        "execution_mode": "sequential",
+        "graph_optimization": "all"
+      },
+      "logging": {
+        "level": "INFO",
+        "file": ""
+      }
+    },
+    "environment": {
+      "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+      "machine": "x86_64",
+      "python": "3.13.15",
+      "hardware": {
+        "cpu_count": 4,
+        "ram_total_mb": 15990.5,
+        "onnx_providers": [
+          "AzureExecutionProvider",
+          "CPUExecutionProvider"
+        ],
+        "selected_providers": [
+          "CPUExecutionProvider",
+          "AzureExecutionProvider"
+        ],
+        "has_cuda": false,
+        "has_directml": false
+      }
+    },
+    "packages": {
+      "aimlab": "0.1.0",
+      "python": "3.13.15",
+      "numpy": "2.5.5",
+      "cv2": "5.1.0",
+      "pydantic": "2.14.4",
+      "scipy": "1.18.1",
+      "psutil": "7.2.2",
+      "PIL": "13.0.0",
+      "yaml": "6.0.4",
+      "pytest": "9.2.0",
+      "onnxruntime": "1.32.0"
+    }
+  },
+  "results": {
+    "static": {
+      "name": "static",
+      "n_frames": 300,
+      "wall_time_s": 2.0280747299984796,
+      "measured_fps": 147.92354323167612,
+      "truth_considered": 300,
+      "det_matched": 300,
+      "det_match_rate": 1.0,
+      "det_mean_iou": 0.9749564751573606,
+      "activation_fraction": 0.9933333333333333,
+      "frames_with_target_fraction": 0.9933333333333333,
+      "unique_confirmed_ids": [
+        1
+      ],
+      "id_stability": 1.0,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.4081599985947832,
+        "p95": 2.523753500463499,
+        "p99": 3.128029801337099,
+        "mean": 2.4394832666924535,
+        "min": 1.8489200010662898,
+        "max": 5.105329997604713,
+        "count": 300
+      },
+      "latency_detect_ms": {
+        "p50": 2.086524998958339,
+        "p95": 2.184654499797034,
+        "p99": 2.577800399631078,
+        "mean": 2.1145940667338436,
+        "min": 1.6127099988807458,
+        "max": 4.880620002950309,
+        "count": 300
+      },
+      "latency_capture_ms": {
+        "p50": 0.01127500036091078,
+        "p95": 0.01548849922983209,
+        "p99": 0.024587997759226675,
+        "mean": 0.012544599921966437,
+        "min": 0.009409999620402232,
+        "max": 0.21104999905219302,
+        "count": 300
+      },
+      "latency_math_ms": {
+        "p50": 0.01920000067912042,
+        "p95": 0.03016449954884593,
+        "p99": 0.040180898940889165,
+        "mean": 0.02016293315440028,
+        "min": 0.000800002453615889,
+        "max": 0.05228000009083189,
+        "count": 300
+      },
+      "final_assist_state": "active",
+      "final_target_valid": true,
+      "id_switches": 0,
+      "fragmentation": 0,
+      "false_positive_frames": 0,
+      "false_negative_frames": 2,
+      "track_continuity": 0.9933333333333333,
+      "position_error_px": 0.7071067811865512,
+      "association_accuracy": 0.9933333333333333,
+      "notes": []
+    },
+    "moving": {
+      "name": "moving",
+      "n_frames": 400,
+      "wall_time_s": 2.7103720609993616,
+      "measured_fps": 147.58121431214613,
+      "truth_considered": 400,
+      "det_matched": 400,
+      "det_match_rate": 1.0,
+      "det_mean_iou": 0.9706955826027501,
+      "activation_fraction": 0.995,
+      "frames_with_target_fraction": 0.995,
+      "unique_confirmed_ids": [
+        1
+      ],
+      "id_stability": 1.0,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.4170100023184204,
+        "p95": 2.54193050241156,
+        "p99": 2.6062685985380085,
+        "mean": 2.428520182484135,
+        "min": 1.8767000001389533,
+        "max": 3.489759998046793,
+        "count": 400
+      },
+      "latency_detect_ms": {
+        "p50": 2.0908699989377055,
+        "p95": 2.1815805013829954,
+        "p99": 2.244866501787328,
+        "mean": 2.102994257438695,
+        "min": 1.6180700004042592,
+        "max": 3.3557599999767262,
+        "count": 400
+      },
+      "latency_capture_ms": {
+        "p50": 0.011294998330413364,
+        "p95": 0.014904999807185945,
+        "p99": 0.02073010276944841,
+        "mean": 0.011817299937320058,
+        "min": 0.009710001904750243,
+        "max": 0.03613999797380529,
+        "count": 400
+      },
+      "latency_math_ms": {
+        "p50": 0.01966499985428527,
+        "p95": 0.02520750113035317,
+        "p99": 0.03640210066805594,
+        "mean": 0.02044419997218938,
+        "min": 0.0005699985194951296,
+        "max": 0.038309997762553394,
+        "count": 400
+      },
+      "final_assist_state": "active",
+      "final_target_valid": true,
+      "id_switches": 0,
+      "fragmentation": 0,
+      "false_positive_frames": 0,
+      "false_negative_frames": 2,
+      "track_continuity": 0.995,
+      "position_error_px": 0.7162010706033364,
+      "association_accuracy": 0.995,
+      "notes": []
+    },
+    "multi": {
+      "name": "multi",
+      "n_frames": 400,
+      "wall_time_s": 2.8764311209997686,
+      "measured_fps": 139.06121272285878,
+      "truth_considered": 1200,
+      "det_matched": 1200,
+      "det_match_rate": 1.0,
+      "det_mean_iou": 0.9718727993895668,
+      "activation_fraction": 0.995,
+      "frames_with_target_fraction": 0.995,
+      "unique_confirmed_ids": [
+        1,
+        2,
+        3
+      ],
+      "id_stability": null,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.6970549988618586,
+        "p95": 3.0025959980775947,
+        "p99": 3.2201987994267256,
+        "mean": 2.731988334962807,
+        "min": 2.596229998744093,
+        "max": 3.816379998170305,
+        "count": 400
+      },
+      "latency_detect_ms": {
+        "p50": 2.1328999991965247,
+        "p95": 2.3707455015028245,
+        "p99": 2.5887964994763024,
+        "mean": 2.16488640490752,
+        "min": 2.0176100006210618,
+        "max": 3.535550000378862,
+        "count": 400
+      },
+      "latency_capture_ms": {
+        "p50": 0.01645500015001744,
+        "p95": 0.024435498198727132,
+        "p99": 0.030646099767182015,
+        "mean": 0.01747412749864452,
+        "min": 0.014449997252086177,
+        "max": 0.03718999869306572,
+        "count": 400
+      },
+      "latency_math_ms": {
+        "p50": 0.01947499913512729,
+        "p95": 0.027266000870440614,
+        "p99": 0.037233298280625604,
+        "mean": 0.020427850004125503,
+        "min": 0.00035999983083456755,
+        "max": 0.04275999890523963,
+        "count": 400
+      },
+      "final_assist_state": "active",
+      "final_target_valid": true,
+      "id_switches": 0,
+      "fragmentation": 0,
+      "false_positive_frames": 0,
+      "false_negative_frames": 6,
+      "track_continuity": 0.995,
+      "position_error_px": 0.7264095361711639,
+      "association_accuracy": 0.995,
+      "notes": [
+        "multi-target scenario: id_stability not computed"
+      ]
+    },
+    "direction_change": {
+      "name": "direction_change",
+      "n_frames": 400,
+      "wall_time_s": 2.7456927099992754,
+      "measured_fps": 145.68272645488634,
+      "truth_considered": 400,
+      "det_matched": 400,
+      "det_match_rate": 1.0,
+      "det_mean_iou": 0.971904973037571,
+      "activation_fraction": 0.995,
+      "frames_with_target_fraction": 0.995,
+      "unique_confirmed_ids": [
+        1
+      ],
+      "id_stability": 1.0,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.4122000013448996,
+        "p95": 2.5479149977400075,
+        "p99": 3.3849131019087504,
+        "mean": 2.4417062749944307,
+        "min": 2.269060001708567,
+        "max": 4.477620001125615,
+        "count": 400
+      },
+      "latency_detect_ms": {
+        "p50": 2.088404999085469,
+        "p95": 2.187883000442525,
+        "p99": 2.977674399153329,
+        "mean": 2.11415304998809,
+        "min": 1.9258000029367395,
+        "max": 4.095600001164712,
+        "count": 400
+      },
+      "latency_capture_ms": {
+        "p50": 0.0114699978439603,
+        "p95": 0.016942000911512874,
+        "p99": 0.020486498069658403,
+        "mean": 0.012052899955961038,
+        "min": 0.009729999874252826,
+        "max": 0.029240000003483146,
+        "count": 400
+      },
+      "latency_math_ms": {
+        "p50": 0.019810000594588928,
+        "p95": 0.0261259978287853,
+        "p99": 0.03777130161324749,
+        "mean": 0.020480549947023974,
+        "min": 0.00039999940781854093,
+        "max": 0.0392399997508619,
+        "count": 400
+      },
+      "final_assist_state": "active",
+      "final_target_valid": true,
+      "id_switches": 0,
+      "fragmentation": 0,
+      "false_positive_frames": 0,
+      "false_negative_frames": 2,
+      "track_continuity": 0.995,
+      "position_error_px": 1.027447684744592,
+      "association_accuracy": 0.995,
+      "notes": []
+    },
+    "partial_occlusion": {
+      "name": "partial_occlusion",
+      "n_frames": 300,
+      "wall_time_s": 2.029469061002601,
+      "measured_fps": 147.8219135066753,
+      "truth_considered": 300,
+      "det_matched": 300,
+      "det_match_rate": 1.0,
+      "det_mean_iou": 0.9749564751573606,
+      "activation_fraction": 0.9933333333333333,
+      "frames_with_target_fraction": 0.9933333333333333,
+      "unique_confirmed_ids": [
+        1
+      ],
+      "id_stability": 1.0,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.4179850006476045,
+        "p95": 2.492183499816747,
+        "p99": 2.5877557994681397,
+        "mean": 2.4313100032910975,
+        "min": 2.3591099998157006,
+        "max": 3.5059500005445443,
+        "count": 300
+      },
+      "latency_detect_ms": {
+        "p50": 2.094994999424671,
+        "p95": 2.1425429982627975,
+        "p99": 2.2317867013771306,
+        "mean": 2.106451399910535,
+        "min": 2.015739999478683,
+        "max": 3.3889999976963736,
+        "count": 300
+      },
+      "latency_capture_ms": {
+        "p50": 0.01247500222234521,
+        "p95": 0.015503501526836772,
+        "p99": 0.02117309897585073,
+        "mean": 0.012918500069645233,
+        "min": 0.010730000212788582,
+        "max": 0.02423000114504248,
+        "count": 300
+      },
+      "latency_math_ms": {
+        "p50": 0.019019998944713734,
+        "p95": 0.022482498752651736,
+        "p99": 0.03549790031684096,
+        "mean": 0.019520926750071037,
+        "min": 0.00030999945010989904,
+        "max": 0.04439999975147657,
+        "count": 300
+      },
+      "final_assist_state": "active",
+      "final_target_valid": true,
+      "id_switches": 0,
+      "fragmentation": 0,
+      "false_positive_frames": 0,
+      "false_negative_frames": 2,
+      "track_continuity": 0.9933333333333333,
+      "position_error_px": 0.7071067811865512,
+      "association_accuracy": 0.9933333333333333,
+      "notes": []
+    },
+    "close_targets": {
+      "name": "close_targets",
+      "n_frames": 300,
+      "wall_time_s": 2.0777069100004155,
+      "measured_fps": 144.38995151628004,
+      "truth_considered": 600,
+      "det_matched": 600,
+      "det_match_rate": 1.0,
+      "det_mean_iou": 0.9749564751573606,
+      "activation_fraction": 0.9933333333333333,
+      "frames_with_target_fraction": 0.9933333333333333,
+      "unique_confirmed_ids": [
+        1,
+        2
+      ],
+      "id_stability": null,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.555995000875555,
+        "p95": 2.6687129991842085,
+        "p99": 2.890019700680568,
+        "mean": 2.576189199947597,
+        "min": 1.979019998543663,
+        "max": 4.785329998412635,
+        "count": 300
+      },
+      "latency_detect_ms": {
+        "p50": 2.1036100024502957,
+        "p95": 2.205230999425112,
+        "p99": 2.377457399088598,
+        "mean": 2.1241345666082148,
+        "min": 1.6512799993506633,
+        "max": 4.312820001359796,
+        "count": 300
+      },
+      "latency_capture_ms": {
+        "p50": 0.014035000276635401,
+        "p95": 0.01825649906095351,
+        "p99": 0.023597900653840036,
+        "mean": 0.014607399959155979,
+        "min": 0.012460001016734168,
+        "max": 0.037120000342838466,
+        "count": 300
+      },
+      "latency_math_ms": {
+        "p50": 0.019210001482861117,
+        "p95": 0.02382600250712132,
+        "p99": 0.03513269886752821,
+        "mean": 0.019783666842461873,
+        "min": 0.00042000101529993117,
+        "max": 0.03866000042762607,
+        "count": 300
+      },
+      "final_assist_state": "active",
+      "final_target_valid": true,
+      "id_switches": 0,
+      "fragmentation": 0,
+      "false_positive_frames": 0,
+      "false_negative_frames": 4,
+      "track_continuity": 0.9933333333333333,
+      "position_error_px": 0.7071067811865512,
+      "association_accuracy": 0.9933333333333333,
+      "notes": [
+        "multi-target scenario: id_stability not computed"
+      ]
+    },
+    "disappear": {
+      "name": "disappear",
+      "n_frames": 200,
+      "wall_time_s": 1.3030527999981132,
+      "measured_fps": 153.4857221444055,
+      "truth_considered": 60,
+      "det_matched": 60,
+      "det_match_rate": 1.0,
+      "det_mean_iou": 0.9749564751573577,
+      "activation_fraction": 0.29,
+      "frames_with_target_fraction": 0.29,
+      "unique_confirmed_ids": [
+        1
+      ],
+      "id_stability": 1.0,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.197114998125471,
+        "p95": 2.434931000971119,
+        "p99": 2.4700953994033616,
+        "mean": 2.255281100024149,
+        "min": 1.7503399976703804,
+        "max": 3.456549999100389,
+        "count": 200
+      },
+      "latency_detect_ms": {
+        "p50": 2.06347999846912,
+        "p95": 2.1120479996170616,
+        "p99": 2.1740751995457686,
+        "mean": 2.068578700072976,
+        "min": 1.6491800015501212,
+        "max": 3.348670001287246,
+        "count": 200
+      },
+      "latency_capture_ms": {
+        "p50": 0.0065949989220825955,
+        "p95": 0.01181849984277505,
+        "p99": 0.012631500139832495,
+        "mean": 0.00793765002526925,
+        "min": 0.005049998435424641,
+        "max": 0.02271999983349815,
+        "count": 200
+      },
+      "latency_math_ms": {
+        "p50": 0.00037000063457526267,
+        "p95": 0.019775002692767885,
+        "p99": 0.023811498540453592,
+        "mean": 0.0058938998699886724,
+        "min": 0.000200001522898674,
+        "max": 0.0355099982698448,
+        "count": 200
+      },
+      "final_assist_state": "target_lost",
+      "final_target_valid": false,
+      "id_switches": 0,
+      "fragmentation": 0,
+      "false_positive_frames": 0,
+      "false_negative_frames": 2,
+      "track_continuity": 0.9666666666666667,
+      "position_error_px": 0.7071067811865469,
+      "association_accuracy": 0.9666666666666667,
+      "notes": []
+    },
+    "reappear": {
+      "name": "reappear",
+      "n_frames": 200,
+      "wall_time_s": 1.3955786810001882,
+      "measured_fps": 143.30972715681162,
+      "truth_considered": 170,
+      "det_matched": 170,
+      "det_match_rate": 1.0,
+      "det_mean_iou": 0.9749564751573597,
+      "activation_fraction": 0.84,
+      "frames_with_target_fraction": 0.84,
+      "unique_confirmed_ids": [
+        1
+      ],
+      "id_stability": 1.0,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.4135850017046323,
+        "p95": 2.6020164505098364,
+        "p99": 2.914088601828553,
+        "mean": 2.418206754937273,
+        "min": 2.1692299997084774,
+        "max": 3.4523700014688075,
+        "count": 200
+      },
+      "latency_detect_ms": {
+        "p50": 2.087359998768079,
+        "p95": 2.235868947173003,
+        "p99": 2.519994899957964,
+        "mean": 2.118753995073348,
+        "min": 2.04292999842437,
+        "max": 3.342570002132561,
+        "count": 200
+      },
+      "latency_capture_ms": {
+        "p50": 0.011480000466690399,
+        "p95": 0.015633500333933622,
+        "p99": 0.019484599724819397,
+        "mean": 0.01143085484727635,
+        "min": 0.005589998181676492,
+        "max": 0.02531999780330807,
+        "count": 200
+      },
+      "latency_math_ms": {
+        "p50": 0.01919000169436913,
+        "p95": 0.02717500101425685,
+        "p99": 0.03617120120907195,
+        "mean": 0.01729970981614315,
+        "min": 0.00025999906938523054,
+        "max": 0.04957000055583194,
+        "count": 200
+      },
+      "final_assist_state": "active",
+      "final_target_valid": true,
+      "id_switches": 0,
+      "fragmentation": 0,
+      "false_positive_frames": 0,
+      "false_negative_frames": 2,
+      "track_continuity": 0.9882352941176471,
+      "position_error_px": 0.7071067811865497,
+      "association_accuracy": 0.9882352941176471,
+      "notes": []
+    },
+    "resolution_change": {
+      "name": "resolution_change",
+      "n_frames": 300,
+      "wall_time_s": 2.468955209998967,
+      "measured_fps": 121.50888715398183,
+      "truth_considered": 300,
+      "det_matched": 300,
+      "det_match_rate": 1.0,
+      "det_mean_iou": 0.9668339425844306,
+      "activation_fraction": 0.9933333333333333,
+      "frames_with_target_fraction": 0.9933333333333333,
+      "unique_confirmed_ids": [
+        1
+      ],
+      "id_stability": 1.0,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.419140000711195,
+        "p95": 7.429967001917248,
+        "p99": 7.935968300298553,
+        "mean": 3.570800566812977,
+        "min": 1.4944499998819083,
+        "max": 8.762109999224776,
+        "count": 300
+      },
+      "latency_detect_ms": {
+        "p50": 2.0960250021744287,
+        "p95": 6.634221499007253,
+        "p99": 7.140277397229511,
+        "mean": 3.1599079667648766,
+        "min": 1.1876499993377365,
+        "max": 7.750899996608496,
+        "count": 300
+      },
+      "latency_capture_ms": {
+        "p50": 0.011770000128308311,
+        "p95": 0.43460049946588714,
+        "p99": 0.5444720000014058,
+        "mean": 0.08419370008292996,
+        "min": 0.008949999028118327,
+        "max": 0.6171200002427213,
+        "count": 300
+      },
+      "latency_math_ms": {
+        "p50": 0.01931000042532105,
+        "p95": 0.02923550309787971,
+        "p99": 0.03552610309270672,
+        "mean": 0.02089553323457949,
+        "min": 0.00046000059228390455,
+        "max": 0.04599000021698885,
+        "count": 300
+      },
+      "final_assist_state": "active",
+      "final_target_valid": true,
+      "id_switches": 0,
+      "fragmentation": 0,
+      "false_positive_frames": 0,
+      "false_negative_frames": 2,
+      "track_continuity": 0.9933333333333333,
+      "position_error_px": 0.725402091293629,
+      "association_accuracy": 0.9933333333333333,
+      "notes": []
+    },
+    "long_session": {
+      "name": "long_session",
+      "n_frames": 2000,
+      "wall_time_s": 13.818352522001078,
+      "measured_fps": 144.73505411123887,
+      "truth_considered": 4000,
+      "det_matched": 3890,
+      "det_match_rate": 0.9725,
+      "det_mean_iou": 0.9512762336302958,
+      "activation_fraction": 0.9965,
+      "frames_with_target_fraction": 0.9965,
+      "unique_confirmed_ids": [
+        1,
+        2
+      ],
+      "id_stability": null,
+      "n_stale": 0,
+      "latency_total_ms": {
+        "p50": 2.5497449987597065,
+        "p95": 2.6204310002867715,
+        "p99": 2.900123101026111,
+        "mean": 2.5558238833521805,
+        "min": 1.955790001375135,
+        "max": 4.076359997270629,
+        "count": 600
+      },
+      "latency_detect_ms": {
+        "p50": 2.0999100015615113,
+        "p95": 2.150483499099209,
+        "p99": 2.351495301481918,
+        "mean": 2.108019783408963,
+        "min": 1.630779999686638,
+        "max": 3.569600001355866,
+        "count": 600
+      },
+      "latency_capture_ms": {
+        "p50": 0.01415000224369578,
+        "p95": 0.01967999924090691,
+        "p99": 0.028482297129812647,
+        "mean": 0.01496599991999877,
+        "min": 0.012549997336464003,
+        "max": 0.0486899989482481,
+        "count": 600
+      },
+      "latency_math_ms": {
+        "p50": 0.01945000076375436,
+        "p95": 0.021615501464111727,
+        "p99": 0.03525189920765115,
+        "mean": 0.019788916785425197,
+        "min": 0.013310000213095918,
+        "max": 0.03730999742401764,
+        "count": 600
+      },
+      "final_assist_state": "active",
+      "final_target_valid": true,
+      "id_switches": 2,
+      "fragmentation": 1,
+      "false_positive_frames": 0,
+      "false_negative_frames": 114,
+      "track_continuity": 0.9715,
+      "position_error_px": 1.2251262237457707,
+      "association_accuracy": 0.9715,
+      "notes": [
+        "multi-target scenario: id_stability not computed",
+        "track fragmentation: 1 extra id(s)",
+        "id switches: 2"
+      ]
+    }
+  }
+}

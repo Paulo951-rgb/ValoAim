@@ -129,23 +129,23 @@ Assets: Ultralytics `yolo11n.onnx` (SHA-256 `634279b4…c053b`), `bus.jpg`, Open
 
 | Input size | FPS | P50 | P95 | P99 | Mean detections |
 |---:|---:|---:|---:|---:|---:|
-| 320 | 72.45 | 13.38 ms | 15.93 ms | 16.22 ms | 7.63 |
-| 480 | 33.68 | 29.38 ms | 31.62 ms | 34.17 ms | 7.15 |
-| 640 | 19.44 | 50.76 ms | 56.52 ms | 58.54 ms | 7.01 |
+| 320 | 73.97 | 13.33 ms | 14.21 ms | 15.22 ms | 7.63 |
+| 480 | 33.22 | 29.56 ms | 32.87 ms | 33.85 ms | 7.15 |
+| 640 | 19.65 | 50.34 ms | 54.92 ms | 59.01 ms | 7.01 |
 
 Full 120-frame analysis at 640 with `--class-ids 0`: **601 detections, 11 track ids,
-16.7 FPS end-to-end, total P50 50.9 ms, P95 84.9 ms, P99 86.5 ms**. The annotated
+17.2 FPS end-to-end, total P50 51.3 ms, P95 60.2 ms, P99 85.0 ms**. The annotated
 MP4 decodes to 120 frames (768×576).
 
 Pose model `yolo11n-pose.onnx` on `bus.jpg`: 4 detections, 3 tracks, 17 COCO
-keypoints per detection. Its fixed 640 input is detected and overrides a conflicting
-config value instead of failing at inference.
+keypoints per detection, detection P50 70.2 ms. Its fixed 640 input is detected and
+overrides a conflicting config value instead of failing at inference.
 
 TinyYOLOv2 on `bus.jpg`: 5 detections after the 416×416 grid decode.
 
 ### Synthetic pipeline benchmark
 
-Latest run: 122.6–148.4 FPS, P50 2.2–2.7 ms, detection match 1.000 on 9/10
+Latest run: 121.5–153.5 FPS, P50 2.2–2.7 ms, detection match 1.000 on 9/10
 scenarios and 0.973 over 2000 frames (two same-coloured bots merge while overlapping).
 Artifacts: `benchmarks/bench-*.{json,md}`.
 

@@ -56,7 +56,7 @@ model is a configuration change, not a rewrite. RT-DETR remains unimplemented.
 
 ## Measured real-model latency (not accuracy)
 
-120 frames of OpenCV `vtest.avi`, CPU provider, no warm-up excluded:
+120 frames of OpenCV `vtest.avi`, CPU provider, all 120 frames included, no warm-up excluded:
 
 | Input | FPS | P50 | P95 | P99 |
 |---:|---:|---:|---:|---:|
@@ -65,7 +65,7 @@ model is a configuration change, not a rewrite. RT-DETR remains unimplemented.
 | 640 | 19.44 | 50.76 ms | 56.52 ms | 58.54 ms |
 
 YOLO11n-pose has a fixed 640 input in the tested export: 4 detections on `bus.jpg`,
-17 keypoints per detection, detection P50 110.8 ms (one frame). TinyYOLOv2 decodes 5
+17 keypoints per detection, detection P50 70.2 ms (one frame). TinyYOLOv2 decodes 5
 detections at 416.
 
 These are latency measurements, not accuracy measurements. A labelled clip is still
