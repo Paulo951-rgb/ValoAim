@@ -9,7 +9,7 @@ inference, or the real game until re-measured on target.
 ## Delivered
 
 - `src/aimlab/` — 15 subpackages, typed contracts, pipeline, async runner, CLI.
-- `tests/` — 108 tests (unit + synthetic + replay).
+- `tests/` — 110 tests (unit + synthetic + replay).
 - `config/default.yaml` — generated, documented, hash-stable.
 - `docs/01..08` — audit, proposed architecture, blocking questions, detailed
   architecture, interface contracts, detection comparison, controller comparison,
@@ -22,7 +22,7 @@ inference, or the real game until re-measured on target.
 
 ### Automated tests
 ```
-108 passed in ~3.6s
+110 passed in ~3.6s
 ```
 Covers contracts, config backup/hash, controllers, aim engine, analysis, Kalman,
 ByteTrack, head, target, preprocess, synthetic scene, scenarios, capture, detection
@@ -42,18 +42,21 @@ pipeline E2E, replay E2E, threaded runner, benchmark writer.
 | pipeline | static activation / moving / multi / disappear / reappear / resolution change / 2000-frame session / no-hold gating / stale rejection | all pass |
 
 ### Benchmark (synthetic, CPU, 1280×720)
+One representative run; the committed artifact is
+`benchmarks/bench-20261129-113148-33865202.json`. FPS varies run-to-run on a shared CPU.
+
 | Scenario | Frames | Measured FPS | Det match | Mean IoU | Activation | P50 ms |
 |---|---|---|---|---|---|---|
-| static | 300 | 144.4 | 1.000 | — | 0.99 | 2.41 |
-| moving | 400 | 147.7 | 1.000 | — | 0.99 | 2.39 |
-| multi | 400 | 145.5 | 1.000 | — | — | 2.64 |
-| direction_change | 400 | 149.6 | 1.000 | — | — | 2.40 |
-| partial_occlusion | 300 | 146.2 | 1.000 | — | — | 2.41 |
-| close_targets | 300 | 147.2 | 1.000 | — | — | 2.53 |
-| disappear | 200 | 148.7 | 1.000 | — | — | 2.12 |
-| reappear | 200 | 149.8 | 1.000 | — | — | 2.38 |
-| resolution_change | 300 | 142.4 | 1.000 | — | — | 2.40 |
-| long_session | 2000 | 145.0 | 0.973 | 0.951 | — | 2.52 |
+| static | 300 | 146.8 | 1.000 | — | 0.99 | 2.39 |
+| moving | 400 | 147.2 | 1.000 | — | 0.99 | 2.39 |
+| multi | 400 | 141.3 | 1.000 | — | — | 2.64 |
+| direction_change | 400 | 150.5 | 1.000 | — | — | 2.39 |
+| partial_occlusion | 300 | 149.7 | 1.000 | — | — | 2.39 |
+| close_targets | 300 | 144.3 | 1.000 | — | — | 2.52 |
+| disappear | 200 | 154.7 | 1.000 | — | — | 2.11 |
+| reappear | 200 | 148.3 | 1.000 | — | — | 2.40 |
+| resolution_change | 300 | 141.4 | 1.000 | — | — | 2.39 |
+| long_session | 2000 | 146.5 | 0.973 | 0.951 | — | 2.52 |
 
 Long-session match is 0.973 (3890/4000) and produced 4 track ids for 2 bots. Cause:
 the colour-blob detector merges two same-coloured opponents when they overlap, so one

@@ -85,11 +85,12 @@ Windows install: `scripts/install_windows.ps1` (Python 3.11+; no GPU assumed).
 
 ## Measured results (this environment, CPU only, 1280×720 synthetic)
 
-- **Tests:** 108 passed.
+- **Tests:** 110 passed.
 - **Validation:** 26/26 checks passed (`docs/validation-report.md`).
-- **Benchmark:** 142–150 measured FPS end-to-end (capture→detect→track→math),
+- **Benchmark:** 141–155 measured FPS end-to-end (capture→detect→track→math),
   detection match rate 1.000 on 9/10 scenarios and 0.973 over the 2000-frame
-  long session; P50 total latency ≈ 2.4 ms.
+  long session; P50 total latency ≈ 2.4 ms (one representative run; see
+  `benchmarks/`).
 
 These numbers describe the synthetic harness on this Linux CPU. They are **not**
 claims about Windows, GPU inference, or the real game.

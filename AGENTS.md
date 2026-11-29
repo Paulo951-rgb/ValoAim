@@ -18,7 +18,7 @@ corrections leave the system only through `AimSink`; the official game input ada
 
 ## Commands
 ```bash
-pytest -q                                   # 108 tests
+pytest -q                                   # 110 tests
 python -m aimlab.cli validate               # 26 checks -> docs/validation-report.*
 python -m aimlab.cli benchmark              # 10 scenarios -> benchmarks/bench-*
 python -m aimlab.cli controllers            # -> docs/controller-comparison.md
