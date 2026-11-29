@@ -22,7 +22,7 @@ from enum import Enum
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from valoaim.contracts import BBox, Detection, HeadEstimate, Point, Track
+from valoaim.contracts import BBox, Detection, Point, Track
 from valoaim.errors import TrackingError
 from valoaim.geometry import center_distance_matrix, iou_matrix
 from valoaim.tracking.kalman import KalmanBoxFilter
@@ -64,28 +64,10 @@ class _TrackState:
     history: deque[BBox] = field(default_factory=lambda: deque(maxlen=16))
     last_center: Point | None = None
     velocity_px_s: Point = field(default_factory=lambda: Point(0.0, 0.0))
-    native_actor_id: int | None = None
-    is_enemy: bool | None = None
-    is_bot: bool | None = None
-    alive: bool | None = None
-    visible: bool | None = None
-    distance_m: float | None = None
-    native_head: HeadEstimate | None = None
-    keypoints: tuple = ()
 
     def __post_init__(self) -> None:
         self.history.append(self.kf.bbox)
         self.last_center = self.kf.bbox.center
-
-    def _copy_native(self, detection: Detection) -> None:
-        self.native_actor_id = detection.native_actor_id
-        self.is_enemy = detection.is_enemy
-        self.is_bot = detection.is_bot
-        self.alive = detection.alive
-        self.visible = detection.visible
-        self.distance_m = detection.distance_m
-        self.native_head = detection.native_head
-        self.keypoints = detection.keypoints
 
     def update(self, detection: Detection, now: float) -> None:
         previous = self.last_center
@@ -97,7 +79,6 @@ class _TrackState:
         self.hits += 1
         self.missed = 0
         self.last_seen = now
-        self._copy_native(detection)
         self.history.append(detection.bbox)
         center = detection.bbox.center
         if previous is not None and now > previous_t + 1e-6:
@@ -108,15 +89,6 @@ class _TrackState:
 
     def miss(self) -> None:
         self.missed += 1
-        # Never keep an authoritative identity or team after a lost frame.
-        self.native_head = None
-        self.native_actor_id = None
-        self.is_enemy = None
-        self.is_bot = None
-        self.alive = None
-        self.visible = None
-        self.distance_m = None
-        self.keypoints = ()
         if self.phase is TrackPhase.CONFIRMED:
             self.phase = TrackPhase.LOST
         elif self.phase is TrackPhase.TENTATIVE:
@@ -138,14 +110,6 @@ class _TrackState:
             missed=self.missed,
             confirmed=self.phase is TrackPhase.CONFIRMED,
             history=deque(self.history, maxlen=self.history.maxlen),
-            head=self.native_head,
-            native_actor_id=self.native_actor_id,
-            is_enemy=self.is_enemy,
-            is_bot=self.is_bot,
-            alive=self.alive,
-            visible=self.visible,
-            distance_m=self.distance_m,
-            keypoints=self.keypoints,
         )
 
 
@@ -285,7 +249,6 @@ class TargetTracker:
                 first_seen=t_capture,
                 last_seen=t_capture,
             )
-            track._copy_native(high[di])
             self._tracks.append(track)
 
         for track in self._tracks:

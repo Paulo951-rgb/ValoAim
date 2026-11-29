@@ -1,11 +1,7 @@
-"""Simple, persisted user settings.
+"""Persisted user settings for the external Windows vision application.
 
-The visible configuration is deliberately small. Advanced transport/model options
-exist but are hidden behind a collapsible section in the GUI. The file is plain
-JSON so it can be inspected, backed up or deleted; no YAML editing is required.
-
-The settings file may contain the local game token. It is written with mode 0600
-on POSIX and is never logged.
+The file is plain JSON, written atomically with mode 0600 on POSIX. There is no
+game endpoint, token or session: ValoAim observes pixels only.
 """
 
 from __future__ import annotations
@@ -14,106 +10,95 @@ import json
 import os
 import sys
 import tempfile
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from valoaim.errors import SettingsError
 
-_SETTINGS_VERSION = 2
-_ALLOWED_SOURCES = ("auto", "screen", "video", "synthetic")
+_SETTINGS_VERSION = 3
+_ALLOWED_SOURCES = ("auto", "screen", "window", "video", "synthetic")
+_ALLOWED_BACKENDS = ("auto", "wgc", "dxgi", "gdi")
+_ALLOWED_PROVIDERS = ("auto", "cpu", "dml")
+_ALLOWED_SIZES = (320, 416, 512, 640, 768, 960, 1280)
+_ALLOWED_SCENARIOS = (
+    "demo", "static", "crossing", "occlusion", "disappear", "false_positive",
+)
 
 
 @dataclass
 class Settings:
-    # --- visible settings -------------------------------------------------
+    # --- analysis -------------------------------------------------------
     analysis_fps: int = 60
     confidence_threshold: float = 0.50
-    assist_sensitivity: float = 0.50
-    activation_radius_px: float = 220.0
-    max_distance_m: float = 40.0
-    assist_enabled: bool = False
-    auto_fire_enabled: bool = False
+    stale_ms: float = 100.0
 
-    # --- advanced (collapsible) -------------------------------------------
-    game_endpoint: str = "http://127.0.0.1:7777"
-    game_token: str = ""
-    allow_remote_game: bool = False
+    # --- source selection ------------------------------------------------
+    capture_source: str = "auto"
+    monitor_index: int = 1
+    window_handle: int = 0
+    window_title: str = ""
+    video_path: str = ""
+    scenario: str = "demo"
+    capture_backend: str = "auto"
+
+    # --- model ----------------------------------------------------------
     model_path: str = ""
     input_size: int = 640
-    capture_source: str = "auto"
-    video_path: str = ""
-    window_title: str = ""
-    capture_region: list[int] = field(default_factory=list)
-    stale_ms: float = 100.0
-    max_correction_deg_per_tick: float = 1.5
-    fire_interval_ms: float = 120.0
-    show_debug_overlay: bool = True
+    onnx_provider: str = "auto"
+
+    # --- crosshair and display -----------------------------------------
+    crosshair_offset_x: float = 0.0
+    crosshair_offset_y: float = 0.0
     allow_anatomical_head: bool = True
+    show_debug_overlay: bool = True
 
     def __post_init__(self) -> None:
         self.validate()
 
     def validate(self) -> None:
         for name in (
-            "game_endpoint", "game_token", "model_path", "video_path",
-            "window_title", "capture_source",
+            "capture_source", "window_title", "video_path", "scenario",
+            "capture_backend", "model_path", "onnx_provider",
         ):
             if not isinstance(getattr(self, name), str):
                 raise SettingsError(f"{name} must be a string")
-        for name in (
-            "assist_enabled", "auto_fire_enabled", "allow_remote_game",
-            "show_debug_overlay", "allow_anatomical_head",
-        ):
+        for name in ("allow_anatomical_head", "show_debug_overlay"):
             if not isinstance(getattr(self, name), bool):
                 raise SettingsError(f"{name} must be a boolean")
+        for name in ("analysis_fps", "monitor_index", "window_handle", "input_size"):
+            if not isinstance(getattr(self, name), int) or isinstance(getattr(self, name), bool):
+                raise SettingsError(f"{name} must be an integer")
         if not (1 <= int(self.analysis_fps) <= 240):
             raise SettingsError("analysis_fps must be between 1 and 240")
         if not (0.0 <= float(self.confidence_threshold) <= 1.0):
             raise SettingsError("confidence_threshold must be in [0, 1]")
-        if not (0.0 <= float(self.assist_sensitivity) <= 1.0):
-            raise SettingsError("assist_sensitivity must be in [0, 1]")
-        if not (10.0 <= float(self.activation_radius_px) <= 1200.0):
-            raise SettingsError("activation_radius_px must be between 10 and 1200")
-        if not (1.0 <= float(self.max_distance_m) <= 250.0):
-            raise SettingsError("max_distance_m must be between 1 and 250")
-        if int(self.input_size) not in (320, 416, 512, 640, 768, 960, 1280):
-            raise SettingsError("input_size must be one of 320, 416, 512, 640, 768, 960, 1280")
+        if int(self.input_size) not in _ALLOWED_SIZES:
+            raise SettingsError(f"input_size must be one of {_ALLOWED_SIZES}")
         if self.capture_source not in _ALLOWED_SOURCES:
             raise SettingsError(f"capture_source must be one of {_ALLOWED_SOURCES}")
-        if self.capture_region and (
-            not isinstance(self.capture_region, list)
-            or len(self.capture_region) != 4
-            or not all(isinstance(v, int) and not isinstance(v, bool) for v in self.capture_region)
-            or self.capture_region[2] <= self.capture_region[0]
-            or self.capture_region[3] <= self.capture_region[1]
-        ):
-            raise SettingsError("capture_region must be [left, top, right, bottom] with right>left and bottom>top")
+        if self.capture_backend not in _ALLOWED_BACKENDS:
+            raise SettingsError(f"capture_backend must be one of {_ALLOWED_BACKENDS}")
+        if self.onnx_provider not in _ALLOWED_PROVIDERS:
+            raise SettingsError(f"onnx_provider must be one of {_ALLOWED_PROVIDERS}")
+        if int(self.monitor_index) < 1:
+            raise SettingsError("monitor_index must be >= 1")
+        if int(self.window_handle) < 0:
+            raise SettingsError("window_handle must be >= 0")
+        if self.scenario not in _ALLOWED_SCENARIOS:
+            raise SettingsError(f"scenario must be one of {_ALLOWED_SCENARIOS}")
+        for name in ("crosshair_offset_x", "crosshair_offset_y"):
+            value = float(getattr(self, name))
+            if value != value or not (-10000.0 <= value <= 10000.0):
+                raise SettingsError(f"{name} must be finite and within +/-10000 px")
         if not (10.0 <= float(self.stale_ms) <= 2000.0):
             raise SettingsError("stale_ms must be between 10 and 2000")
-        if not (0.05 <= float(self.max_correction_deg_per_tick) <= 20.0):
-            raise SettingsError("max_correction_deg_per_tick must be between 0.05 and 20")
-        if not (16.0 <= float(self.fire_interval_ms) <= 2000.0):
-            raise SettingsError("fire_interval_ms must be between 16 and 2000")
-        if any(ord(ch) < 32 for ch in self.game_token):
-            raise SettingsError("game_token must not contain control characters")
-        if self.game_endpoint and not self.game_endpoint.startswith(("http://", "https://")):
-            raise SettingsError("game_endpoint must be an http(s) URL")
-        if self.game_endpoint and not self.allow_remote_game:
-            try:
-                host = urlsplit(self.game_endpoint).hostname or ""
-            except ValueError as exc:
-                raise SettingsError("game_endpoint is not a valid URL") from exc
-            if host.lower() not in ("127.0.0.1", "localhost", "::1"):
-                raise SettingsError(
-                    "game_endpoint must be loopback unless allow_remote_game is enabled"
-                )
+        if any(ord(ch) < 32 for ch in self.window_title):
+            raise SettingsError("window_title must not contain control characters")
 
     @property
-    def assist_gain(self) -> float:
-        """Map the user-facing 0..1 sensitivity to a bounded correction gain."""
-        return 0.10 + 0.90 * float(self.assist_sensitivity)
+    def is_windows_capture(self) -> bool:
+        return self.capture_source in ("auto", "screen", "window")
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -126,13 +111,11 @@ class Settings:
             raise SettingsError("settings root must be a JSON object")
         known = {f.name for f in fields(cls)}
         values = {k: v for k, v in raw.items() if k in known}
-        # Coerce numeric strings produced by hand-edited files.
-        for name in ("analysis_fps", "input_size"):
+        for name in ("analysis_fps", "monitor_index", "window_handle", "input_size"):
             if name in values:
                 values[name] = int(values[name])
         for name in (
-            "confidence_threshold", "assist_sensitivity", "activation_radius_px",
-            "max_distance_m", "stale_ms", "max_correction_deg_per_tick", "fire_interval_ms",
+            "confidence_threshold", "stale_ms", "crosshair_offset_x", "crosshair_offset_y",
         ):
             if name in values:
                 values[name] = float(values[name])

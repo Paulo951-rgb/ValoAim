@@ -4,18 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "valoaim"
-version = "2.0.0"
-description = "Computer-vision aim-assist research application for a developer-owned training range"
+version = "3.0.0"
+description = "External Windows vision application: screen/window capture, Valorant agent detection, tracking and crosshair analysis"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.0",
     "opencv-python-headless>=4.10",
-    "pydantic>=2.6",
-    "PyYAML>=6.0",
     "psutil>=5.9",
     "scipy>=1.11",
-    "pillow>=10.0",
 ]
 
 [project.optional-dependencies]
@@ -32,14 +29,16 @@ dev = [
 windows = [
     "PySide6>=6.6",
     "onnxruntime>=1.17",
-    "windows-capture>=1.2",
+    "onnx>=1.16",
+    "windows-capture>=2.0",
     "dxcam>=0.0.5",
     "pynvml>=11.5",
 ]
 windows-dml = [
     "PySide6>=6.6",
     "onnxruntime-directml>=1.17",
-    "windows-capture>=1.2",
+    "onnx>=1.16",
+    "windows-capture>=2.0",
     "dxcam>=0.0.5",
     "pynvml>=11.5",
 ]
@@ -47,8 +46,6 @@ windows-dml = [
 [project.scripts]
 valoaim = "valoaim.cli:main"
 valoaim-gui = "valoaim.gui:main"
-aimlab = "aimlab.cli:main"
-aimlab-gui = "aimlab.gui.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

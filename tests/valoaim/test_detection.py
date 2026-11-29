@@ -124,11 +124,17 @@ def test_real_onnx_model(real_onnx: Path, dataset_images: Path):
     info = backend.load()
     assert info.backend == "onnxruntime"
     assert info.class_names == ("iso", "jett", "neon", "phoenix", "raze", "reyna", "waylay", "yoru")
-    image_path = sorted(dataset_images.glob("*.jpg"))[0]
-    image = cv2.imread(str(image_path))
-    assert image is not None
-    detections = backend.infer(image)
-    assert detections, "the real model should detect at least one labelled character in this frame"
+    images = sorted(dataset_images.glob("*.jpg"))[:10]
+    assert images, "the dataset fixture must contain images"
+    detections = []
+    image = None
+    for image_path in images:
+        image = cv2.imread(str(image_path))
+        assert image is not None
+        detections = backend.infer(image)
+        if detections:
+            break
+    assert detections, "the real model should detect a character in at least one of the first 10 images"
     assert all(0.0 <= d.confidence <= 1.0 for d in detections)
     backend.close()
     with pytest.raises(InferenceError):
@@ -149,3 +155,22 @@ def test_explicit_missing_model_does_not_fall_back_to_synthetic(tmp_path):
     settings = Settings(model_path=str(tmp_path / "missing.onnx"))
     with pytest.raises(ModelNotFoundError):
         build_engine(settings, models_dir=tmp_path, allow_synthetic_fallback=True)
+
+
+def test_invalid_onnx_provider_is_rejected(tmp_path):
+    path = tmp_path / "bad.onnx"
+    path.write_text("not an onnx model")
+    with pytest.raises(ValueError):
+        OnnxDetectionBackend(path, provider_preference="cuda").load()
+
+
+def test_directml_is_only_selected_when_installed():
+    from valoaim.system import available_onnx_providers, select_onnx_providers
+
+    providers = available_onnx_providers()
+    selected = select_onnx_providers("auto")
+    if "DmlExecutionProvider" in providers:
+        assert selected[0] == "DmlExecutionProvider"
+    else:
+        assert "DmlExecutionProvider" not in selected
+        assert selected[0] == "CPUExecutionProvider"

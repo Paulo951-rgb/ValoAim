@@ -1,109 +1,74 @@
-# Installation et démarrage
+# Installation Windows 11
 
 ## Prérequis
 
-- Python 3.11 ou plus récent (testé avec 3.13).
-- Windows 10/11 pour la capture d'écran réelle.
-- Linux/macOS : capture vidéo, images ou scène synthétique (pas d'écran).
-- Un GPU n'est **pas** requis ; l'application fonctionne sur CPU.
+- Windows 10/11 x64.
+- Python 3.11, 3.12 ou 3.13.
+- Le modèle `best.pt` ou `best.onnx` de
+  `aleyaneez/Valorant-Characters-Detection` (non inclus dans le dépôt).
+- Pour DirectML : un GPU compatible et `onnxruntime-directml`.
 
-## 1. Environnement Python
+## Installation propre
 
-```bash
-python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# Linux/macOS
-source .venv/bin/activate
-
-pip install -e ".[gui,onnx]"
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[gui,windows,onnx]"
 ```
 
-Extras :
+Avec DirectML :
 
-- `gui` : PySide6.
-- `onnx` : ONNX Runtime et l’outil d’export ONNX (recommandé).
-- `ultralytics` n'est pas installé par défaut ; il faut `pip install ultralytics torch`
-  pour charger directement un `.pt`.
-- `windows` : capture WGC/DXGI + PySide6 + ONNX Runtime.
-- `windows-dml` : variante DirectML.
+```powershell
+python -m pip install -e ".[gui,windows-dml]"
+```
 
-## 2. Modèle de détection
+Vérification :
 
-Le dépôt ne redistribue aucun poids. Récupérez `best.pt` depuis
-`aleyaneez/Valorant-Characters-Detection`, puis :
+```powershell
+python -m valoaim check
+```
 
-```bash
-mkdir -p models
-cp /chemin/best.pt models/best.pt
+La commande affiche le matériel, les fournisseurs ONNX réellement disponibles,
+les modèles trouvés et les auto-vérifications Capture / Model / Provider /
+Interface. Aucune vérification de jeu n'est demandée.
+
+## Modèle
+
+```powershell
+mkdir models -Force
+copy C:\chemin\best.pt models\best.pt
 python -m valoaim export-model models/best.pt --output models/best.onnx --input-size 640
 ```
 
-L'application découvre automatiquement `models/best.onnx` ou `models/best.pt`.
-Vérifiez :
+Le modèle exporté est à 8 classes : iso, jett, neon, phoenix, raze, reyna,
+waylay, yoru.
 
-```bash
-python -m valoaim check
-```
+## Lancement
 
-La ligne `Model` doit afficher `best.onnx · onnxruntime · CPU · 8 classes`.
-Sans modèle, l'application le signale ; la scène synthétique peut servir de
-démonstration mais **ne reconnaît pas les personnages**.
-
-## 3. Lancer l'interface
-
-```bash
+```powershell
 python -m valoaim gui
-# ou
-valoaim gui
 ```
 
-Sur Linux sans écran :
+ou, après construction PyInstaller :
 
-```bash
-QT_QPA_PLATFORM=offscreen python -m valoaim gui
+```powershell
+packaging\build_windows.ps1
+dist\ValoAim\ValoAim.exe
 ```
 
-Trois pages : **Accueil**, **Analyse**, **Paramètres**.
+## Vérifications Windows à faire sur la machine cible
 
-## 4. Simulateur de jeu (développement)
+1. `python -m valoaim sources` doit lister tous les écrans et les fenêtres.
+2. Sélectionner un écran dans **Paramètres → Source vidéo → Écran**.
+3. Sélectionner une fenêtre Chrome, puis Spotify, puis une fenêtre de jeu.
+4. Démarrer et vérifier que le backend affiché est `wgc`, `dxgi` ou `gdi`.
+5. Fermer la fenêtre observée : l'application doit signaler l'erreur sans
+   planter et rester utilisable.
+6. Réduire la fenêtre : l'état doit indiquer « réduite » et le repli GDI peut
+   être utilisé.
+7. Comparer les performances CPU et DirectML avec
+   `python -m valoaim benchmark`.
 
-```bash
-python -m valoaim serve-sim --port 7777 --token dev-token
-```
-
-Dans Paramètres → Avancé : endpoint `http://127.0.0.1:7777`, jeton `dev-token`.
-L'interface doit afficher « jeu : connecté » et « camp d'entraînement : autorisé ».
-Le simulateur applique réellement les corrections et les tirs, mais ce n'est pas
-le jeu.
-
-## 5. Jeu Unreal
-
-1. Copiez `unreal/ValoAimBridge` dans `Plugins/` de votre projet.
-2. Activez le plugin et compilez.
-3. Implémentez `IValoAimTargetProvider` et `IValoAimWeaponUser` (voir le README
-   du plugin).
-4. Configurez le port et le jeton du sous-système.
-5. Renseignez le même endpoint/jeton dans ValoAim.
-
-Le plugin n'a pas été compilé ni testé dans un vrai jeu dans cette livraison.
-
-## 6. Ligne de commande
-
-```bash
-python -m valoaim check
-python -m valoaim run --seconds 10 --source synthetic
-python -m valoaim run --seconds 10 --source video --video chemin/video.mp4 --model models/best.onnx
-python -m valoaim analyze --input chemin/images --model models/best.onnx --out artifacts/analysis
-python -m valoaim benchmark --input chemin/images --model models/best.onnx --input-size 640
-python -m valoaim serve-sim --port 7777 --token dev-token
-```
-
-## 7. Tests
-
-```bash
-QT_QPA_PLATFORM=offscreen python -m pytest tests/valoaim -q
-```
-
-Les tests d'intégration réels sont ignorés si `models/best.onnx` ou le dataset
-externe sont absents.
+Ces vérifications ne peuvent pas être exécutées dans l'environnement Linux de
+développement ; elles restent à faire sur le PC Windows.

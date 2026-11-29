@@ -13,13 +13,9 @@ Timestamps
 Confidence
     ``[0, 1]``. A value outside the range is a programming error, not data.
 
-Angles
-    Degrees. Camera corrections are yaw (x) and pitch (y) deltas.
-
 Ownership
-    The game owns actor identity, team, visibility and native head projection.
-    Computer vision may propose detections and anatomical heads, but must never
-    overwrite an authoritative native value.
+    ValoAim is a pure screen-vision observer. It never reads or writes game
+    memory, never moves the mouse and never sends a game command.
 """
 
 from __future__ import annotations
@@ -124,19 +120,6 @@ class BBox:
 
 
 @dataclass(frozen=True, slots=True)
-class Keypoint:
-    name: str
-    x: float
-    y: float
-    confidence: float
-
-    def __post_init__(self) -> None:
-        _finite("Keypoint.x", self.x)
-        _finite("Keypoint.y", self.y)
-        _conf("Keypoint.confidence", self.confidence)
-
-
-@dataclass(frozen=True, slots=True)
 class Frame:
     """A captured image and its monotonic capture time."""
 
@@ -178,21 +161,11 @@ class Detection:
     class_name: str
     confidence: float
     bbox: BBox
-    keypoints: tuple[Keypoint, ...] = ()
-    native_actor_id: int | None = None
-    is_enemy: bool | None = None
-    is_bot: bool | None = None
-    alive: bool | None = None
-    visible: bool | None = None
-    distance_m: float | None = None
-    native_head: HeadEstimate | None = None
 
     def __post_init__(self) -> None:
         _conf("Detection.confidence", self.confidence)
         if not self.class_name:
             raise ValoAimError("Detection.class_name must not be empty")
-        if self.distance_m is not None and self.distance_m < 0.0:
-            raise ValoAimError("Detection.distance_m must be >= 0")
 
     @property
     def center(self) -> Point:
@@ -204,8 +177,12 @@ class Detection:
 
 
 class HeadMethod(str, enum.Enum):
-    NATIVE = "native"
-    POSE = "pose"
+    """How the head point was obtained.
+
+    The supplied character model returns bounding boxes only. ValoAim therefore
+    reports ``ANATOMICAL`` and never claims a real keypoint detection.
+    """
+
     ANATOMICAL = "anatomical"
     UNAVAILABLE = "unavailable"
 
@@ -233,6 +210,14 @@ class HeadEstimate:
     def is_approximate(self) -> bool:
         return self.method is HeadMethod.ANATOMICAL
 
+    @property
+    def reliability_label(self) -> str:
+        if self.confidence >= 0.55:
+            return "estimation moyenne"
+        if self.confidence >= 0.35:
+            return "estimation faible"
+        return "estimation très faible"
+
 
 @dataclass(slots=True)
 class Track:
@@ -252,13 +237,6 @@ class Track:
     confirmed: bool = False
     history: Deque[BBox] = field(default_factory=lambda: deque(maxlen=12))
     head: HeadEstimate | None = None
-    native_actor_id: int | None = None
-    is_enemy: bool | None = None
-    is_bot: bool | None = None
-    alive: bool | None = None
-    visible: bool | None = None
-    distance_m: float | None = None
-    keypoints: tuple[Keypoint, ...] = ()
 
     def __post_init__(self) -> None:
         _conf("Track.confidence", self.confidence)
@@ -277,111 +255,52 @@ class Track:
 
 
 @dataclass(frozen=True, slots=True)
-class TargetState:
-    """The single target chosen for this frame, or an explicit rejection."""
+class CrosshairAnalysis:
+    """Crosshair-to-nearest-head analysis for one frame.
 
-    valid: bool
+    Every field is a measured value. ``distance_delta_px_s`` is the slope of the
+    distance over the recent window; it is ``None`` until two samples exist.
+    ``stability`` is a 0..1 score derived from the head jitter and the tracker's
+    hit ratio for the selected track.
+    """
+
+    crosshair: Point
     t_capture: float
     track_id: int | None = None
-    head: HeadEstimate | None = None
-    distance_px: float | None = None
-    distance_m: float | None = None
-    reason: str = ""
     class_name: str = ""
-    native_actor_id: int | None = None
-    is_bot: bool | None = None
-    visible: bool | None = None
+    head: HeadEstimate | None = None
+    detection_confidence: float | None = None
+    distance_px: float | None = None
+    distance_delta_px_s: float | None = None
+    stability: float | None = None
+    samples: int = 0
+    reason: str = ""
 
     def __post_init__(self) -> None:
-        _finite("TargetState.t_capture", self.t_capture)
-        if self.valid and (self.track_id is None or self.head is None):
-            raise ValoAimError("A valid TargetState requires track_id and head")
+        _finite("CrosshairAnalysis.t_capture", self.t_capture)
+        if self.distance_px is not None and self.distance_px < 0.0:
+            raise ValoAimError("CrosshairAnalysis.distance_px must be >= 0")
+        if self.stability is not None:
+            _conf("CrosshairAnalysis.stability", self.stability)
+
+    @property
+    def valid(self) -> bool:
+        return self.track_id is not None and self.head is not None
 
     @property
     def head_point(self) -> Point | None:
         return self.head.point if self.head is not None else None
 
 
-class AssistStatus(str, enum.Enum):
-    DISABLED = "disabled"
-    NO_GAME = "no_game"
-    NOT_TRAINING = "not_training"
-    NO_TARGET = "no_target"
-    TARGET_INVALID = "target_invalid"
-    OUT_OF_RADIUS = "out_of_radius"
-    DEADZONE = "deadzone"
-    ACTIVE = "active"
-
-
-@dataclass(frozen=True, slots=True)
-class AssistDecision:
-    status: AssistStatus
-    t_capture: float
-    request: "AimRequest | None" = None
-    reason: str = ""
-    offset_px: Point | None = None
-
-    @property
-    def active(self) -> bool:
-        return self.status is AssistStatus.ACTIVE and self.request is not None
-
-
-@dataclass(frozen=True, slots=True)
-class AimRequest:
-    target_id: int
-    dx_deg: float
-    dy_deg: float
-    t_capture: float
-    confidence: float = 0.0
-
-    def __post_init__(self) -> None:
-        _finite("AimRequest.dx_deg", self.dx_deg)
-        _finite("AimRequest.dy_deg", self.dy_deg)
-        _finite("AimRequest.t_capture", self.t_capture)
-        _conf("AimRequest.confidence", self.confidence)
-
-
-class FireStatus(str, enum.Enum):
-    DISABLED = "disabled"
-    NOT_TRAINING = "not_training"
-    NO_TARGET = "no_target"
-    TARGET_INVALID = "target_invalid"
-    WEAPON_BLOCKED = "weapon_blocked"
-    COOLDOWN = "cooldown"
-    NO_AMMO = "no_ammo"
-    READY = "ready"
-
-
-@dataclass(frozen=True, slots=True)
-class FireRequest:
-    target_id: int
-    t_capture: float
-    confidence: float = 0.0
-
-    def __post_init__(self) -> None:
-        _finite("FireRequest.t_capture", self.t_capture)
-        _conf("FireRequest.confidence", self.confidence)
-
-
-@dataclass(frozen=True, slots=True)
-class FireDecision:
-    status: FireStatus
-    t_capture: float
-    request: FireRequest | None = None
-    reason: str = ""
-
-    @property
-    def should_fire(self) -> bool:
-        return self.status is FireStatus.READY and self.request is not None
-
-
 @dataclass(frozen=True, slots=True)
 class SourceInfo:
+    kind: str
     name: str
     width: int
     height: int
     fps: float
     is_live: bool
+    backend: str = ""
     detail: str = ""
 
 
@@ -417,14 +336,6 @@ class ResourceUsage:
     vram_mb: float | None = None
 
 
-class ConnectionState(str, enum.Enum):
-    DISCONNECTED = "disconnected"
-    CONNECTING = "connecting"
-    CONNECTED = "connected"
-    TRAINING_READY = "training_ready"
-    ERROR = "error"
-
-
 class RunState(str, enum.Enum):
     IDLE = "idle"
     STARTING = "starting"
@@ -441,9 +352,6 @@ class SessionStats:
     frames: int = 0
     detections: int = 0
     tracks: int = 0
-    corrections_requested: int = 0
-    corrections_applied: int = 0
-    shots_fired: int = 0
     dropped_stale: int = 0
     dropped_queue: int = 0
     errors: int = 0
@@ -456,9 +364,6 @@ class SessionStats:
             "frames": self.frames,
             "detections": self.detections,
             "tracks": self.tracks,
-            "corrections_requested": self.corrections_requested,
-            "corrections_applied": self.corrections_applied,
-            "shots_fired": self.shots_fired,
             "dropped_stale": self.dropped_stale,
             "dropped_queue": self.dropped_queue,
             "errors": self.errors,
@@ -471,19 +376,18 @@ class MetricsSnapshot:
 
     t: float
     run_state: RunState
-    connection: ConnectionState
     capture_fps: float
     detect_fps: float
     track_fps: float
     latency_capture_ms: LatencyStats | None
     latency_detect_ms: LatencyStats | None
     latency_track_ms: LatencyStats | None
+    latency_head_ms: LatencyStats | None
+    latency_analysis_ms: LatencyStats | None
     latency_total_ms: LatencyStats | None
     n_detections: int
     n_tracks: int
-    target: TargetState | None
-    assist_status: AssistStatus
-    fire_status: FireStatus
+    analysis: CrosshairAnalysis | None
     model: ModelInfo | None
     resources: ResourceUsage
     session: SessionStats
@@ -491,7 +395,3 @@ class MetricsSnapshot:
     frame_age_ms: float = 0.0
     last_error: str = ""
     head_method: HeadMethod | None = None
-    native_actors: int = 0
-    training_active: bool = False
-    training_authorized: bool = False
-    game_name: str = ""

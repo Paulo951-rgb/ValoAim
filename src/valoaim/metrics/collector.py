@@ -19,9 +19,7 @@ import numpy as np
 import psutil
 
 from valoaim.contracts import (
-    AssistStatus,
-    ConnectionState,
-    FireStatus,
+    CrosshairAnalysis,
     LatencyStats,
     MetricsSnapshot,
     ModelInfo,
@@ -29,7 +27,6 @@ from valoaim.contracts import (
     RunState,
     SessionStats,
     SourceInfo,
-    TargetState,
 )
 
 
@@ -128,6 +125,8 @@ class MetricsCollector:
         self.capture_latency = LatencyWindow(window)
         self.detect_latency = LatencyWindow(window)
         self.track_latency = LatencyWindow(window)
+        self.head_latency = LatencyWindow(window)
+        self.analysis_latency = LatencyWindow(window)
         self.total_latency = LatencyWindow(window)
         self.capture_rate = RateCounter()
         self.detect_rate = RateCounter()
@@ -136,9 +135,6 @@ class MetricsCollector:
         self.frames = 0
         self.detections = 0
         self.tracks = 0
-        self.corrections_requested = 0
-        self.corrections_applied = 0
-        self.shots_fired = 0
         self.dropped_stale = 0
         self.dropped_queue = 0
         self.errors = 0
@@ -148,20 +144,19 @@ class MetricsCollector:
 
     def reset(self) -> None:
         with self._lock:
-            self._reset_locked()
-
-    def _reset_locked(self) -> None:
-        self.started_at = time.perf_counter()
-        self.started_at_utc = datetime.now(timezone.utc).isoformat()
-        for window in (self.capture_latency, self.detect_latency, self.track_latency, self.total_latency):
-            window.reset()
-        for counter in (self.capture_rate, self.detect_rate, self.track_rate):
-            counter.reset()
-        self.frames = self.detections = self.tracks = 0
-        self.corrections_requested = self.corrections_applied = self.shots_fired = 0
-        self.dropped_stale = self.dropped_queue = self.errors = 0
-        self.last_frame_age_ms = 0.0
-        self.last_detections = 0
+            self.started_at = time.perf_counter()
+            self.started_at_utc = datetime.now(timezone.utc).isoformat()
+            for window in (
+                self.capture_latency, self.detect_latency, self.track_latency,
+                self.head_latency, self.analysis_latency, self.total_latency,
+            ):
+                window.reset()
+            for counter in (self.capture_rate, self.detect_rate, self.track_rate):
+                counter.reset()
+            self.frames = self.detections = self.tracks = 0
+            self.dropped_stale = self.dropped_queue = self.errors = 0
+            self.last_frame_age_ms = 0.0
+            self.last_detections = 0
 
     def record_frame(
         self,
@@ -169,6 +164,8 @@ class MetricsCollector:
         t_capture: float,
         detect_ms: float,
         track_ms: float,
+        head_ms: float,
+        analysis_ms: float,
         total_ms: float,
         n_detections: int,
         n_tracks: int,
@@ -179,6 +176,8 @@ class MetricsCollector:
             self.capture_latency.add((now - t_capture) * 1000.0)
             self.detect_latency.add(detect_ms)
             self.track_latency.add(track_ms)
+            self.head_latency.add(head_ms)
+            self.analysis_latency.add(analysis_ms)
             self.total_latency.add(total_ms)
             self.capture_rate.tick(t_capture)
             self.detect_rate.tick(now)
@@ -201,9 +200,6 @@ class MetricsCollector:
             frames=self.frames,
             detections=self.detections,
             tracks=self.tracks,
-            corrections_requested=self.corrections_requested,
-            corrections_applied=self.corrections_applied,
-            shots_fired=self.shots_fired,
             dropped_stale=self.dropped_stale,
             dropped_queue=self.dropped_queue,
             errors=self.errors,
@@ -213,69 +209,47 @@ class MetricsCollector:
         self,
         *,
         run_state: RunState,
-        connection: ConnectionState,
-        target: TargetState | None,
-        assist_status: AssistStatus,
-        fire_status: FireStatus,
+        analysis: CrosshairAnalysis | None,
         model: ModelInfo | None,
         source: SourceInfo | None,
         last_error: str = "",
         head_method=None,
-        native_actors: int = 0,
-        training_active: bool = False,
-        training_authorized: bool = False,
-        game_name: str = "",
     ) -> MetricsSnapshot:
         with self._lock:
             return self._snapshot_locked(
                 run_state=run_state,
-                connection=connection,
-                target=target,
-                assist_status=assist_status,
-                fire_status=fire_status,
+                analysis=analysis,
                 model=model,
                 source=source,
                 last_error=last_error,
                 head_method=head_method,
-                native_actors=native_actors,
-                training_active=training_active,
-                training_authorized=training_authorized,
-                game_name=game_name,
             )
 
     def _snapshot_locked(
         self,
         *,
         run_state: RunState,
-        connection: ConnectionState,
-        target: TargetState | None,
-        assist_status: AssistStatus,
-        fire_status: FireStatus,
+        analysis: CrosshairAnalysis | None,
         model: ModelInfo | None,
         source: SourceInfo | None,
-        last_error: str = "",
-        head_method=None,
-        native_actors: int = 0,
-        training_active: bool = False,
-        training_authorized: bool = False,
-        game_name: str = "",
+        last_error: str,
+        head_method,
     ) -> MetricsSnapshot:
         return MetricsSnapshot(
             t=time.perf_counter(),
             run_state=run_state,
-            connection=connection,
             capture_fps=self.capture_rate.rate(),
             detect_fps=self.detect_rate.rate(),
             track_fps=self.track_rate.rate(),
             latency_capture_ms=self.capture_latency.stats(),
             latency_detect_ms=self.detect_latency.stats(),
             latency_track_ms=self.track_latency.stats(),
+            latency_head_ms=self.head_latency.stats(),
+            latency_analysis_ms=self.analysis_latency.stats(),
             latency_total_ms=self.total_latency.stats(),
             n_detections=self.last_detections,
             n_tracks=self.tracks,
-            target=target,
-            assist_status=assist_status,
-            fire_status=fire_status,
+            analysis=analysis,
             model=model,
             resources=self.resources.sample(),
             session=self._session_stats_locked(),
@@ -283,10 +257,6 @@ class MetricsCollector:
             frame_age_ms=self.last_frame_age_ms,
             last_error=last_error,
             head_method=head_method,
-            native_actors=native_actors,
-            training_active=training_active,
-            training_authorized=training_authorized,
-            game_name=game_name,
         )
 
     def export_json(self, path: str | Path) -> Path:
@@ -301,6 +271,8 @@ class MetricsCollector:
                         ("capture", self.capture_latency),
                         ("detect", self.detect_latency),
                         ("track", self.track_latency),
+                        ("head", self.head_latency),
+                        ("analysis", self.analysis_latency),
                         ("total", self.total_latency),
                     )
                 },

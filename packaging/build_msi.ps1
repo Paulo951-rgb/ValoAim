@@ -1,7 +1,7 @@
 # ValoAim — build a per-machine MSI from the PyInstaller onedir output.
 # Requires WiX Toolset 3.11 (candle.exe, light.exe, heat.exe on PATH).
 # This script is intentionally not executed by Linux CI; run it on Windows 11.
-param([string]$Version = "2.0.0")
+param([string]$Version = "3.0.0")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent

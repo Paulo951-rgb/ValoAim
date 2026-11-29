@@ -41,27 +41,3 @@ class InferenceError(ValoAimError):
 
 class TrackingError(ValoAimError):
     """The tracker received inconsistent input (for example non-monotonic time)."""
-
-
-class GameProtocolError(ValoAimError):
-    """The game bridge returned malformed or inconsistent data."""
-
-
-class GameUnavailableError(GameProtocolError):
-    """The game bridge cannot be reached or stopped responding."""
-
-
-class GameAuthError(GameProtocolError):
-    """The game bridge rejected the local token or the session."""
-
-
-class GameRefusedError(GameProtocolError):
-    """The game bridge understood the request but refused the action."""
-
-
-class AssistError(ValoAimError):
-    """The assist controller could not produce a valid decision."""
-
-
-class FireError(ValoAimError):
-    """The training fire controller could not produce a valid decision."""

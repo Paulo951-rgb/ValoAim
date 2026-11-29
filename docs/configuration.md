@@ -1,78 +1,53 @@
 # Configuration
 
-ValoAim n'exige **aucun fichier YAML ou JSON édité à la main**. Les réglages
-courants sont dans l'interface et sont sauvegardés automatiquement.
+Les paramètres sont enregistrés en JSON dans
+`%APPDATA%\ValoAim\settings.json` sous Windows, ou
+`$XDG_CONFIG_HOME/valoaim/settings.json` sous Linux. `VALOAIM_CONFIG_DIR`
+permet de choisir un autre dossier. Le fichier est écrit atomiquement et en mode
+0600 sur POSIX. Aucun YAML n'est utilisé par l'application.
 
-## Réglages visibles (page Paramètres)
+## Source vidéo
 
-| Réglage | Défaut | Plage | Effet |
-|---|---:|---:|---|
-| Fréquence d'analyse | 60 FPS | 30 / 60 / 90 / 120 (interface) | cadence cible de la boucle ; indépendante du rendu du jeu |
-| Seuil de confiance | 0,50 | 0,05–0,95 (interface) | détections sous ce seuil ignorées |
-| Sensibilité de l'assistance | 0,50 | 0–1 | gain de correction (0,10 à 1,00) |
-| Rayon d'activation | 220 px | 20–1000 (interface) | distance viseur ↔ tête autorisée |
-| Distance maximale | 40 m | 1–200 (interface) | limite de cible native |
-| Assistance | désactivée | — | interrupteur général |
-| Tir automatique | désactivé | — | **camp d'entraînement uniquement** |
-
-`RESTAURER LES PARAMÈTRES PAR DÉFAUT` réapplique les valeurs ci-dessus et les
-sauvegarde.
-
-## Section Avancé (repliable)
-
-| Réglage | Défaut | Rôle |
+| Champ | Valeurs | Rôle |
 |---|---|---|
-| Endpoint du jeu | `http://127.0.0.1:7777` | pont local `valoaim.game.v2` |
-| Jeton local | vide | bearer token ; requis par le jeu |
-| Autoriser un endpoint distant | faux | sécurité ; à laisser faux |
-| Chemin du modèle | vide | vide = découverte automatique dans `models/` |
-| Taille d'entrée | 640 | 320…1280, carré |
-| Source de capture | auto | auto / écran / vidéo / synthétique |
-| Chemin vidéo | vide | fichier, dossier d'images ou flux |
-| Titre de fenêtre | vide | capture d'une fenêtre précise sous Windows |
-| Zone de capture | vide | `left,top,right,bottom` ; désactive le merge natif (coordonnées non alignables) |
-| Âge maximal d'image | 100 ms | au-delà, l'image est ignorée |
-| Correction max par tick | 1,5° | borne dure de l'assistance |
-| Intervalle de tir | 120 ms | borne minimale ; le jeu peut imposer plus |
-| Overlay de debug | activé | rectangles, têtes, viseur, distances |
-| Tête anatomique autorisée | activée | approximation si aucune tête native |
+| `capture_source` | `auto`, `screen`, `window`, `video`, `synthetic` | source analysée |
+| `monitor_index` | 1..N | écran choisi, index fourni par Windows |
+| `window_handle` | handle Win32 | fenêtre choisie |
+| `window_title` | texte | titre utilisé si le handle est absent |
+| `video_path` | chemin | vidéo, image ou dossier d'images |
+| `scenario` | `demo`, `static`, `crossing`, `occlusion`, `disappear`, `false_positive` | scène synthétique |
+| `capture_backend` | `auto`, `wgc`, `dxgi`, `gdi` | backend de capture |
 
-## Où sont stockés les réglages
+`auto` essaie WGC, puis DXGI pour un écran, puis GDI. DXGI ne capture que les
+écrans. Le backend réellement utilisé est affiché dans l'interface. WGC reçoit
+l'index d'écran dans l'ordre d'énumération Windows ; le repli DXGI utilise
+l'ordre des sorties DXGI, qui peut différer sur une configuration multi-GPU.
+Dans ce cas, choisir WGC ou GDI.
 
-| Système | Chemin |
-|---|---|
-| Windows | `%APPDATA%\ValoAim\settings.json` |
-| macOS | `~/Library/Application Support/ValoAim/settings.json` |
-| Linux | `$XDG_CONFIG_HOME/valoaim/settings.json` ou `~/.config/valoaim/settings.json` |
+## Modèle et inférence
 
-Surcharge : `VALOAIM_CONFIG_DIR=/chemin` place le fichier dans
-`/chemin/settings.json`.
+| Champ | Valeurs | Rôle |
+|---|---|---|
+| `model_path` | chemin `.onnx` ou `.pt` | modèle explicite |
+| `input_size` | 320, 416, 512, 640, 768, 960, 1280 | taille d'entrée |
+| `confidence_threshold` | 0.05..0.95 | seuil de détection |
+| `onnx_provider` | `auto`, `cpu`, `dml` | fournisseur ONNX |
+| `analysis_fps` | 15, 30, 60, 90, 120 | cadence de capture |
+| `stale_ms` | 10..2000 | âge maximal d'une image avant rejet |
+| `crosshair_offset_x` | pixels | décalage du viseur depuis le centre |
+| `crosshair_offset_y` | pixels | décalage vertical |
+| `allow_anatomical_head` | booléen | afficher l'estimation géométrique de tête |
+| `show_debug_overlay` | booléen | détails dans l'aperçu |
 
-Le fichier est écrit atomiquement, avec des permissions `0600` sur POSIX. Un
-fichier illisible est sauvegardé en `.broken.json` puis les valeurs par défaut
-sont utilisées. Le jeton n'est jamais journalisé.
+## DirectML
 
-## Découverte du modèle
+`onnx_provider="dml"` échoue explicitement si `onnxruntime-directml` n'est pas
+installé. `auto` choisit DirectML seulement s'il est présent, sinon CPU. Aucun
+gain GPU n'est affiché sans mesure réelle.
 
-Ordre :
+## Viseur
 
-1. `model_path` explicite ;
-2. `$VALOAIM_MODELS_DIR` ;
-3. `./models/` ;
-4. `models/` à la racine du dépôt.
-
-Extensions : `.onnx` prioritaire, puis `.pt`. Les noms de classes sont lus dans
-les métadonnées ONNX ou le checkpoint Ultralytics. Si le modèle n'expose pas ses
-noms, ValoAim affiche `class_0`, `class_1`, etc. ; il ne suppose jamais que huit
-classes sont les huit duellistes et n'invente aucune identité.
-
-## Profil de performance
-
-`python -m valoaim check` affiche :
-
-- CPU, RAM, plateforme ;
-- providers ONNX disponibles et sélectionnés ;
-- présence de PyTorch, Ultralytics, ONNX Runtime, Qt ;
-- modèle trouvé et backend réellement chargé.
-
-Aucun GPU n'est annoncé actif sans provider correspondant.
+Le viseur est le centre de l'image, décalé de `crosshair_offset_x` et
+`crosshair_offset_y`, puis borné à l'image. La distance affichée est une distance
+en pixels entre ce point et la tête estimée. Aucune correction de souris n'est
+envoyée.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Callable
 
-from PySide6.QtCore import QThread, QTimer, Qt
+from PySide6.QtCore import QThread, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 
 from valoaim import __version__
 from valoaim.app.controller import ApplicationController
-from valoaim.gui import theme
 from valoaim.gui.pages.analysis import AnalysisPage
 from valoaim.gui.pages.home import HomePage
 from valoaim.gui.pages.settings import SettingsPage
@@ -52,7 +51,7 @@ class MainWindow(QMainWindow):
         brand = QLabel("ValoAim")
         brand.setObjectName("brand")
         side.addWidget(brand)
-        tagline = QLabel("native aim lab")
+        tagline = QLabel("vision externe")
         tagline.setObjectName("muted")
         side.addWidget(tagline)
         side.addSpacing(18)
@@ -76,9 +75,9 @@ class MainWindow(QMainWindow):
             self.nav_buttons.append(button)
             side.addWidget(button)
         side.addStretch(1)
-        self.connection_pill = StatusPill("jeu : —", "neutral")
-        side.addWidget(self.connection_pill)
-        version = QLabel(f"v{__version__} · reconstruction v2")
+        self.capture_pill = StatusPill("capture : —", "neutral")
+        side.addWidget(self.capture_pill)
+        version = QLabel(f"v{__version__} · Windows externe")
         version.setObjectName("muted")
         side.addWidget(version)
         root.addWidget(sidebar)
@@ -93,7 +92,7 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self.stack, 1)
         root.addWidget(main, 1)
         self.setCentralWidget(central)
-        self.statusBar().showMessage("Prêt. Cliquez sur DÉMARRER pour lancer l'analyse.")
+        self.statusBar().showMessage("Prêt. Choisissez une source puis cliquez sur DÉMARRER.")
 
         self.home: HomePage = self.pages[0]  # type: ignore[assignment]
         self.analysis: AnalysisPage = self.pages[1]  # type: ignore[assignment]
@@ -194,15 +193,16 @@ class MainWindow(QMainWindow):
         if snapshot is not None:
             self.home.refresh(snapshot)
             self.analysis.refresh(snapshot)
-            if snapshot.connection.value in ("connected", "training_ready"):
-                self.connection_pill.set_state("jeu : connecté", "success")
-            elif snapshot.connection.value == "error":
-                self.connection_pill.set_state("jeu : erreur", "danger")
+            if snapshot.run_state.value == "error":
+                self.capture_pill.set_state("capture : erreur", "danger")
+            elif snapshot.run_state.value in ("running", "starting"):
+                backend = snapshot.source.backend if snapshot.source is not None else "—"
+                self.capture_pill.set_state(f"capture : {backend}", "success")
             else:
-                self.connection_pill.set_state("jeu : —", "neutral")
+                self.capture_pill.set_state("capture : —", "neutral")
         preview = self.controller.latest_preview
-        if preview is not None and id(preview) != self._last_preview_id:
-            self._last_preview_id = id(preview)
+        if preview is not None and preview.result.frame_id != self._last_preview_id:
+            self._last_preview_id = preview.result.frame_id
             self.analysis.set_preview(preview)
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt API

@@ -1,54 +1,50 @@
 # Validation du modèle de détection
 
-## Source
+## Source inspectée
 
-- Dépôt : `aleyaneez/Valorant-Characters-Detection`
-- Poids : `best.pt` (YOLO11s, 19,3 Mo)
-- SHA-256 de `best.pt` : `8bd1c0afcba721f5d190aef9849cc0db8c7561963f179e2a8cf21d2ed9b472fe`
-- Classes : `iso, jett, neon, phoenix, raze, reyna, waylay, yoru`
-- Taille d'entrée d'origine : 960×960
-- Dataset : export Roboflow `valorant-char-detection.v2i.yolov11`, 240 images
-  `valid`, 1 677 images `train`, licence déclarée **CC BY 4.0** dans `data.yaml`.
+Dépôt : `aleyaneez/Valorant-Characters-Detection`.
 
-## Méthode
+Éléments vérifiés avant intégration :
 
-- Inférence ONNX Runtime CPU, entrée 640, letterbox, NMS IoU 0,5.
-- Une prédiction est un vrai positif si IoU ≥ 0,5 **et** même classe qu'une
-  annotation non encore appariée.
-- Les images sans annotation sont comptées ; les faux positifs aussi.
-- Aucune augmentation, aucun post-traitement spécifique au dataset.
+- `best.pt` : YOLO11s, 8 classes.
+- Classes réelles : `iso`, `jett`, `neon`, `phoenix`, `raze`, `reyna`, `waylay`,
+  `yoru`.
+- Entrée d'origine : 960×960.
+- Prétraitement : letterbox, BGR → RGB, normalisation `[0,1]`.
+- Post-traitement : sortie YOLO à 8 classes + 4 coordonnées, NMS par classe.
+- Licence du dépôt : aucune déclaration. Poids dérivés d'Ultralytics (AGPL-3.0).
+- Dataset : export Roboflow `valorant-char-detection.v3i.yolov11`, `data.yaml`
+  déclare CC BY 4.0.
 
-## Résultats — 240 images `valid`
+Aucune classe supplémentaire n'a été inventée. `class_name_for` renvoie
+`unknown` hors des 8 classes.
 
-| Seuil | GT | TP | FP | FN | Précision | Rappel | F1 |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 0,25 | 241 | 230 | 9 | 11 | 0,962 | 0,954 | 0,958 |
-| 0,50 | 241 | 229 | 6 | 12 | 0,974 | 0,950 | 0,962 |
+## Export ONNX
 
-Détail des vrais positifs à 0,25 (toutes les classes sont représentées) :
+```bash
+python -m valoaim export-model models/best.pt --output models/best.onnx --input-size 640
+```
 
-| Classe | GT | TP |
-|---|---:|---:|
-| iso | 23 | 23 |
-| jett | 31 | 30 |
-| neon | 34 | 31 |
-| phoenix | 26 | 24 |
-| raze | 34 | 34 |
-| reyna | 27 | 24 |
-| waylay | 35 | 33 |
-| yoru | 31 | 31 |
+Le backend lit les noms de classes depuis les métadonnées ONNX. Si les noms sont
+absents, il affiche `class_0..class_n` au lieu de supposer des agents.
 
-Fichier brut : `benchmarks/detection-validation-valid240.json`.
+## Comparaison avec Ultralytics
 
-## Interprétation
+Sur une image réelle du dataset, la sortie ValoAim et la sortie Ultralytics ont
+été comparées :
 
-- Le mAP50 annoncé par les auteurs (0,94) n'est pas reproduit ici : nous mesurons
-  précision/rappel à IoU 0,5, pas le mAP COCO complet.
-- Les résultats sont bons **sur ce split**, majoritairement Ascent, avec des
-  personnages proches et bien visibles.
-- Aucune validation multi-cartes, multi-distances, multi-résolutions, ni sur des
-  personnages partiellement masqués.
-- Le modèle ne fournit pas de point de tête. Toute tête `anatomical` est une
-  approximation explicitement étiquetée.
-- Les poids et le dataset ne sont pas redistribués par ce dépôt. Vérifier les
-  droits avant toute distribution (voir `THIRD_PARTY_NOTICES.md`).
+- même classe : `neon` ;
+- même confiance : `0.925` ;
+- même boîte englobante.
+
+Cette comparaison est un test ponctuel, pas une évaluation mAP complète.
+
+## Tests réels
+
+```bash
+VALOAIM_TEST_MODEL=/chemin/best.onnx \
+VALOAIM_TEST_DATASET=/chemin/test/images \
+python -m pytest tests/valoaim/test_detection.py -q
+```
+
+Sans ces variables, le test réel est ignoré et le signale.

@@ -4,26 +4,26 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import asdict
+import math
 import sys
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import cv2
 
 from valoaim import __version__
 from valoaim.app.controller import ApplicationController
+from valoaim.capture.targets import list_screens, list_windows
 from valoaim.capture.video import VideoSource
-from valoaim.contracts import HeadMethod, Point
+from valoaim.contracts import Point
 from valoaim.detection.factory import build_engine, export_onnx
-from valoaim.detection.model_registry import discover_models
-from valoaim.game.client import GameClient
-from valoaim.game.simulator import SimulatorServer
+from valoaim.detection.model_registry import ModelCandidate, discover_models
 from valoaim.head.estimator import HeadEstimator
 from valoaim.metrics.collector import MetricsCollector
 from valoaim.settings import Settings, SettingsStore
 from valoaim.system import describe_hardware, model_search_dirs
-from valoaim.targeting.evaluator import TargetConfig, TargetEvaluator
+from valoaim.targeting.evaluator import CrosshairAnalyzer
 from valoaim.tracking.tracker import TargetTracker, TrackingConfig
 
 
@@ -44,10 +44,16 @@ def _settings(args: argparse.Namespace) -> Settings:
         overrides["capture_source"] = args.source
     if getattr(args, "video", None):
         overrides["video_path"] = args.video
-    if getattr(args, "endpoint", None):
-        overrides["game_endpoint"] = args.endpoint
-    if getattr(args, "token", None):
-        overrides["game_token"] = args.token
+    if getattr(args, "monitor", None) is not None:
+        overrides["monitor_index"] = args.monitor
+    if getattr(args, "window", None):
+        overrides["window_title"] = args.window
+    if getattr(args, "scenario", None):
+        overrides["scenario"] = args.scenario
+    if getattr(args, "backend", None):
+        overrides["capture_backend"] = args.backend
+    if getattr(args, "provider", None):
+        overrides["onnx_provider"] = args.provider
     payload = base.to_dict()
     payload.pop("settings_version", None)
     payload.update(overrides)
@@ -60,7 +66,11 @@ def cmd_check(args: argparse.Namespace) -> int:
     print("\nHardware / runtime")
     _print_json(describe_hardware())
     print("\nModel candidates")
-    candidates = discover_models(model_search_dirs(settings.model_path or None))
+    candidates = discover_models(model_search_dirs())
+    explicit = Path(settings.model_path).expanduser() if settings.model_path else None
+    if explicit is not None and explicit.is_file():
+        kind = "onnx" if explicit.suffix.lower() == ".onnx" else "ultralytics"
+        candidates.insert(0, ModelCandidate(path=explicit.resolve(), kind=kind))
     if not candidates:
         print("  none. Put best.onnx or best.pt in models/.")
     for candidate in candidates:
@@ -70,6 +80,25 @@ def cmd_check(args: argparse.Namespace) -> int:
     for item in controller.component_report():
         mark = "OK  " if item["ok"] else "FAIL"
         print(f"  [{mark}] {item['name']}: {item['detail']}")
+    return 0
+
+
+def cmd_sources(args: argparse.Namespace) -> int:
+    screens = list_screens()
+    windows = list_windows()
+    if not screens and not windows and sys.platform != "win32":
+        print("screen/window enumeration requires Windows 10/11; nothing is fabricated")
+        return 0
+    print("Screens")
+    for screen in screens:
+        print(f"  {screen.label}")
+    if not screens:
+        print("  none")
+    print("\nWindows")
+    for window in windows:
+        print(f"  [{window.handle}] {window.label}")
+    if not windows:
+        print("  none")
     return 0
 
 
@@ -119,36 +148,35 @@ def cmd_export_model(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_serve_sim(args: argparse.Namespace) -> int:
-    server = SimulatorServer(port=args.port, token=args.token).start()
-    print(f"valoaim.game.v2 simulator listening on {server.url}")
-    if args.token:
-        print("bearer token required (value not printed)")
-    try:
-        while True:
-            time.sleep(0.5)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.stop()
-    return 0
-
-
-def _annotate(image, tracks, target, crosshair, show_debug=True):
+def _annotate(image, tracks, analysis, crosshair):
     out = image.copy()
+    nearest_id = analysis.track_id
     for track in tracks:
         x, y, w, h = int(track.bbox.x), int(track.bbox.y), int(track.bbox.w), int(track.bbox.h)
-        cv2.rectangle(out, (x, y), (x + w, y + h), (80, 220, 120), 2)
-        if show_debug:
-            cv2.putText(out, f"{track.class_name} {track.confidence:.2f} #{track.track_id}",
-                        (x, max(12, y - 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (80, 220, 120), 1, cv2.LINE_AA)
+        color = (80, 220, 120) if track.track_id == nearest_id else (140, 170, 200)
+        cv2.rectangle(out, (x, y), (x + w, y + h), color, 2)
+        cv2.putText(
+            out, f"{track.class_name} {track.confidence:.2f} #{track.track_id}",
+            (x, max(12, y - 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA,
+        )
         if track.head is not None:
-            cv2.circle(out, (int(track.head.x), int(track.head.y)), 4, (255, 255, 255), -1)
-    if target is not None and target.head is not None:
-        head = (int(target.head.x), int(target.head.y))
+            cv2.drawMarker(
+                out, (int(track.head.x), int(track.head.y)),
+                (255, 209, 102), cv2.MARKER_DIAMOND, 12, 2,
+            )
+    if analysis.head is not None:
+        head = (int(analysis.head.x), int(analysis.head.y))
         cv2.line(out, (int(crosshair.x), int(crosshair.y)), head, (120, 240, 200), 1)
         cv2.circle(out, head, 7, (120, 240, 200), 2)
-    cv2.drawMarker(out, (int(crosshair.x), int(crosshair.y)), (230, 230, 230), cv2.MARKER_CROSS, 16, 1)
+        if analysis.distance_px is not None:
+            cv2.putText(
+                out, f"{analysis.distance_px:.0f} px",
+                (head[0] + 8, head[1] - 8),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.45, (120, 240, 200), 1, cv2.LINE_AA,
+            )
+    cv2.drawMarker(
+        out, (int(crosshair.x), int(crosshair.y)), (230, 230, 230), cv2.MARKER_CROSS, 18, 1
+    )
     return out
 
 
@@ -159,7 +187,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     source = VideoSource(args.input, loop=False)
     tracker = TargetTracker(TrackingConfig())
     head = HeadEstimator()
-    evaluator = TargetEvaluator(TargetConfig(activation_radius_px=400.0))
+    analyzer = CrosshairAnalyzer()
     metrics = MetricsCollector()
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -176,39 +204,65 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             detections = engine.detect(frame)
             t1 = time.perf_counter()
             tracks = tracker.step(detections, frame.t_capture, frame.size)
+            t2 = time.perf_counter()
             for track in tracks:
                 head.update(track, frame.size)
-            t2 = time.perf_counter()
-            crosshair = (frame.width / 2.0, frame.height / 2.0)
-            target = evaluator.evaluate(tracks, Point(*crosshair), frame.t_capture)
-            total = (t2 - frame.t_capture) * 1000.0
+            t3 = time.perf_counter()
+            crosshair = Point(
+                max(0.0, min(frame.width - 1.0, frame.width / 2.0 + settings.crosshair_offset_x)),
+                max(0.0, min(frame.height - 1.0, frame.height / 2.0 + settings.crosshair_offset_y)),
+            )
+            analysis = analyzer.analyze(tracks, crosshair, frame.t_capture)
+            t4 = time.perf_counter()
+            total = (t4 - frame.t_capture) * 1000.0
             metrics.record_frame(
                 t_capture=frame.t_capture,
                 detect_ms=(t1 - t0) * 1000.0,
                 track_ms=(t2 - t1) * 1000.0,
+                head_ms=(t3 - t2) * 1000.0,
+                analysis_ms=(t4 - t3) * 1000.0,
                 total_ms=total,
                 n_detections=len(detections),
                 n_tracks=len(tracks),
             )
-            annotated = _annotate(frame.image, tracks, target, Point(*crosshair))
+            annotated = _annotate(frame.image, tracks, analysis, crosshair)
             annotated_frames.append(annotated)
             report.append({
                 "frame": frame.frame_id,
                 "detections": [
-                    {"class": d.class_name, "conf": d.confidence, "bbox": [d.bbox.x, d.bbox.y, d.bbox.w, d.bbox.h]}
+                    {
+                        "class": d.class_name, "conf": d.confidence,
+                        "bbox": [d.bbox.x, d.bbox.y, d.bbox.w, d.bbox.h],
+                    }
                     for d in detections
                 ],
                 "tracks": [
                     {
                         "id": t.track_id, "class": t.class_name, "conf": t.confidence,
                         "bbox": [t.bbox.x, t.bbox.y, t.bbox.w, t.bbox.h],
-                        "head": None if t.head is None else [t.head.x, t.head.y, t.head.confidence, t.head.method.value],
+                        "head": None if t.head is None else [
+                            t.head.x, t.head.y, t.head.confidence, t.head.method.value
+                        ],
                     }
                     for t in tracks
                 ],
-                "target": None if target is None or not target.valid else {
-                    "track_id": target.track_id, "class": target.class_name,
-                    "distance_px": target.distance_px,
+                "analysis": {
+                    "track_id": analysis.track_id,
+                    "class": analysis.class_name,
+                    "distance_px": analysis.distance_px,
+                    "distance_delta_px_s": analysis.distance_delta_px_s,
+                    "stability": analysis.stability,
+                    "offset_px": None if analysis.head is None else [
+                        analysis.head.x - crosshair.x,
+                        analysis.head.y - crosshair.y,
+                    ],
+                    "angle_deg": None if analysis.head is None else math.degrees(
+                        math.atan2(analysis.head.y - crosshair.y, analysis.head.x - crosshair.x)
+                    ),
+                    "head": None if analysis.head is None else [
+                        analysis.head.x, analysis.head.y,
+                        analysis.head.confidence, analysis.head.method.value,
+                    ],
                 },
                 "detect_ms": (t1 - t0) * 1000.0,
                 "total_ms": total,
@@ -219,18 +273,26 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         engine.close()
     if annotated_frames:
         height, width = annotated_frames[0].shape[:2]
-        writer = cv2.VideoWriter(str(out_dir / "annotated.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 30.0, (width, height))
+        writer = cv2.VideoWriter(
+            str(out_dir / "annotated.mp4"),
+            cv2.VideoWriter_fourcc(*"mp4v"),
+            30.0,
+            (width, height),
+        )
         for image in annotated_frames:
             writer.write(image)
         writer.release()
         cv2.imwrite(str(out_dir / "annotated_first.jpg"), annotated_frames[0])
+    metrics.export_json(out_dir / "metrics.json")
     payload = {
         "model": asdict(info),
         "frames": frame_count,
-        "metrics": metrics.export_json(out_dir / "metrics.json").read_text(),
+        "metrics": json.loads((out_dir / "metrics.json").read_text()),
         "frames_detail": report,
     }
-    (out_dir / "report.json").write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    (out_dir / "report.json").write_text(
+        json.dumps(payload, indent=2, default=str), encoding="utf-8"
+    )
     print(f"analyzed {frame_count} frames with {info.backend} on {info.device}")
     print(f"report: {out_dir / 'report.json'}")
     print(f"annotated: {out_dir / 'annotated.mp4'}")
@@ -265,6 +327,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
         print("no frames", file=sys.stderr)
         return 1
     import numpy as np
+
     arr = np.array(latencies)
     payload = {
         "model": asdict(info),
@@ -293,29 +356,36 @@ def cmd_gui(_args: argparse.Namespace) -> int:
     return gui_main()
 
 
+def _add_common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--model")
+    parser.add_argument("--input-size", type=int)
+    parser.add_argument("--conf", type=float)
+    parser.add_argument("--source")
+    parser.add_argument("--video")
+    parser.add_argument("--scenario")
+    parser.add_argument("--monitor", type=int)
+    parser.add_argument("--window")
+    parser.add_argument("--backend")
+    parser.add_argument("--provider")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="valoaim", description="ValoAim native aim lab")
+    parser = argparse.ArgumentParser(prog="valoaim", description="ValoAim external vision")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     check = sub.add_parser("check", help="print hardware, model candidates and self-checks")
-    check.add_argument("--model")
-    check.add_argument("--endpoint")
-    check.add_argument("--token")
+    _add_common(check)
     check.set_defaults(func=cmd_check)
+
+    sources = sub.add_parser("sources", help="list detected Windows screens and windows")
+    sources.set_defaults(func=cmd_sources)
 
     run = sub.add_parser("run", help="run the pipeline headlessly")
     run.add_argument("--seconds", type=float, default=5.0)
     run.add_argument("--frames", type=int)
-    run.add_argument("--scenario", default="demo")
-    run.add_argument("--source")
-    run.add_argument("--video")
-    run.add_argument("--model")
-    run.add_argument("--input-size", type=int)
-    run.add_argument("--conf", type=float)
-    run.add_argument("--endpoint")
-    run.add_argument("--token")
     run.add_argument("--export")
+    _add_common(run)
     run.set_defaults(func=cmd_run)
 
     analyze = sub.add_parser("analyze", help="detect/track on an image or video and write a report")
@@ -332,6 +402,7 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--model", required=True)
     bench.add_argument("--input-size", type=int, default=640)
     bench.add_argument("--conf", type=float, default=0.5)
+    bench.add_argument("--provider")
     bench.add_argument("--max-frames", type=int)
     bench.add_argument("--out")
     bench.set_defaults(func=cmd_benchmark)
@@ -341,11 +412,6 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--output")
     export.add_argument("--input-size", type=int, default=640)
     export.set_defaults(func=cmd_export_model)
-
-    sim = sub.add_parser("serve-sim", help="run the valoaim.game.v2 simulator")
-    sim.add_argument("--port", type=int, default=7777)
-    sim.add_argument("--token", default="")
-    sim.set_defaults(func=cmd_serve_sim)
 
     gui = sub.add_parser("gui", help="open the desktop interface")
     gui.set_defaults(func=cmd_gui)

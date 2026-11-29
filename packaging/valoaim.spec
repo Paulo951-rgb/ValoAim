@@ -1,5 +1,5 @@
 # -*- mode: python -*-
-# PyInstaller spec for ValoAim v2 (Windows onedir build).
+# PyInstaller spec for ValoAim v3 (Windows onedir build).
 # Build on Windows 11 from the repository root:
 #   python -m pip install -e ".[gui,windows]"
 #   python -m pip install pyinstaller
@@ -22,6 +22,14 @@ if models.is_dir():
     datas.append((str(models), "models"))
 
 hidden_imports = [
+    "valoaim",
+    "valoaim.cli",
+    "valoaim.gui",
+    "valoaim.gui.app",
+    "valoaim.gui.main_window",
+    "valoaim.gui.pages.home",
+    "valoaim.gui.pages.analysis",
+    "valoaim.gui.pages.settings",
     "onnxruntime",
     "onnxruntime.capi",
     "onnxruntime.capi._pybind_state",
@@ -29,6 +37,7 @@ hidden_imports = [
     "PySide6.QtGui",
     "PySide6.QtWidgets",
     "windows_capture",
+    "windows_capture.windows_capture",
     "dxcam",
     "pynvml",
 ]
