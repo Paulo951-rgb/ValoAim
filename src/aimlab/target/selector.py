@@ -46,10 +46,12 @@ class TargetSelector:
         self.p = params
         self._current_id: int | None = None
         self._lock_until: float = 0.0
+        self._lost = False
 
     def reset(self) -> None:
         self._current_id = None
         self._lock_until = 0.0
+        self._lost = False
 
     def _score(self, track: Track, dist: float) -> float:
         stability = min(track.hits / _STABILITY_HITS, 1.0)
@@ -74,8 +76,12 @@ class TargetSelector:
             candidates.append(_Candidate(tr, d, self._score(tr, d)))
 
         if not candidates:
-            reason = "target_lost" if self._current_id is not None else "no_candidates"
+            # Once a target has been lost, keep reporting "target_lost" until a new
+            # target is acquired; otherwise the state machine degrades to
+            # "invalid_target" after a single frame and the loss is invisible.
+            reason = "target_lost" if (self._current_id is not None or self._lost) else "no_candidates"
             self._current_id = None
+            self._lost = True
             return TargetState(mode=mode, t_capture=t_capture, valid=False, reason=reason)
 
         by_id = {c.track.track_id: c for c in candidates}
@@ -108,6 +114,7 @@ class TargetSelector:
         if chosen.track.track_id != self._current_id:
             self._current_id = chosen.track.track_id
             self._lock_until = t_capture + self.p.lock_ms / 1000.0
+        self._lost = False
 
         return TargetState(
             mode=mode,

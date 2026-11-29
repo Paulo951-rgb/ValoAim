@@ -55,6 +55,23 @@ def test_target_lost_reason():
     assert ts.valid is False and ts.reason == "target_lost"
 
 
+def test_target_lost_persists_until_reacquired():
+    sel = TargetSelector(TargetParams(mode="auto"))
+    assert sel.select([mk(1, 100, 0)], 0, 0, 0.0).valid
+    assert sel.select([], 0, 0, 0.1).reason == "target_lost"
+    assert sel.select([], 0, 0, 0.2).reason == "target_lost"
+    assert sel.select([], 0, 0, 0.3).reason == "target_lost"
+    reacquired = sel.select([mk(2, 50, 0)], 0, 0, 0.4)
+    assert reacquired.valid and reacquired.track_id == 2
+    assert sel.select([], 0, 0, 0.5).reason == "target_lost"
+
+
+def test_no_candidates_before_any_target():
+    sel = TargetSelector(TargetParams(mode="auto"))
+    ts = sel.select([], 0, 0, 0.0)
+    assert ts.valid is False and ts.reason == "no_candidates"
+
+
 def test_ignores_unconfirmed_and_headless():
     sel = TargetSelector(TargetParams(mode="nearest"))
     t = mk(1, 50, 0)

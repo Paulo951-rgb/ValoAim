@@ -8,6 +8,8 @@ from aimlab.math.aim_engine import (
     compute_error,
     deg_per_px,
     pixels_to_counts,
+    pixels_to_counts_axis,
+    vertical_fov_deg,
 )
 from aimlab.math.controllers import ControllerParams, PController
 
@@ -60,3 +62,36 @@ def test_engine_stale_rejects_motion():
     assert r.step_px == (0.0, 0.0)
     assert r.counts is None
     assert r.correction.dist == pytest.approx(100.0)
+
+
+def test_vertical_fov_derived_from_aspect_ratio():
+    assert vertical_fov_deg(103.0, 1280, 720) == pytest.approx(70.53, abs=0.01)
+    with pytest.raises(ValueError):
+        vertical_fov_deg(103.0, 0, 720)
+
+
+def test_pixels_to_counts_axis():
+    assert pixels_to_counts_axis(100.0, 0.05, 30.0) == pytest.approx(150.0)
+    assert pixels_to_counts_axis(100.0, 0.05, 0.0) is None
+
+
+def test_vertical_counts_use_vertical_fov():
+    ctrl = PController(ControllerParams(kp=1.0, deadzone_px=0.0, max_step_px=1e9, max_speed_px_s=1e12))
+    eng = AimEngine(AimParams(fov_h_deg=103.0, counts_per_degree=30.0), ctrl)
+    r = eng.update(crosshair_x=0, crosshair_y=0, head_x=0, head_y=100,
+                   frame_width=1280, frame_height=720, t_capture=0.0, dt=0.01)
+    expected = 100.0 * (vertical_fov_deg(103.0, 1280, 720) / 720.0) * 30.0
+    assert r.counts is not None
+    assert r.counts[0] == pytest.approx(0.0)
+    assert r.counts[1] == pytest.approx(expected)
+    # 16:9 vertical deg/px is ~21.7% larger than horizontal deg/px
+    assert expected > 100.0 * (103.0 / 1280.0) * 30.0 * 1.2
+
+
+def test_explicit_vertical_fov_overrides_aspect_ratio():
+    ctrl = PController(ControllerParams(kp=1.0, deadzone_px=0.0, max_step_px=1e9, max_speed_px_s=1e12))
+    eng = AimEngine(AimParams(fov_h_deg=103.0, fov_v_deg=70.0, counts_per_degree=30.0), ctrl)
+    r = eng.update(crosshair_x=0, crosshair_y=0, head_x=0, head_y=100,
+                   frame_width=1280, frame_height=720, t_capture=0.0, dt=0.01)
+    assert r.counts is not None
+    assert r.counts[1] == pytest.approx(100.0 * (70.0 / 720.0) * 30.0)

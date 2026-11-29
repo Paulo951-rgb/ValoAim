@@ -72,6 +72,19 @@ class KalmanBoxFilter:
         i_kh = np.eye(8) - k @ h_mat
         self.cov = i_kh @ self.cov @ i_kh.T + k @ r @ k.T
 
+    def rescale(self, sx: float, sy: float) -> None:
+        """Rescale the state and covariance after a frame-resolution change."""
+        if sx <= 0.0 or sy <= 0.0:
+            return
+        self.mean[0] *= sx
+        self.mean[1] *= sy
+        self.mean[3] *= sy
+        self.mean[4] *= sx
+        self.mean[5] *= sy
+        self.mean[7] *= sy
+        scale = np.array([sx, sy, 1.0, sy, sx, sy, 1.0, sy], dtype=float)
+        self.cov = self.cov * scale[:, None] * scale[None, :]
+
     def state_xywh(self) -> tuple[float, float, float, float]:
         cx, cy, aspect, h = self.mean[:4]
         w = max(aspect * h, 1e-6)

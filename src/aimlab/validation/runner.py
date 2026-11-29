@@ -176,8 +176,9 @@ def _head_checks() -> list[CheckResult]:
     est = HeadEstimator(HeadParams(mode="anatomical", min_conf=0.5, smoothing_alpha=1.0))
     low = Track(track_id=2, x=0, y=0, w=40, h=80, conf=0.2, state=TrackState.CONFIRMED,
                 t_capture=0.0, age=5, hits=5, misses=0)
+    low_out = est.update(low)
     out.append(CheckResult("head", "low_conf_rejected", "head absent", "-",
-                           f"has_head={est.update(low).has_head}", not est.update(low).has_head))
+                           f"has_head={low_out.has_head}", not low_out.has_head))
 
     rng = np.random.default_rng(0)
     est2 = HeadEstimator(HeadParams(mode="anatomical", min_conf=0.1, smoothing_alpha=0.3, smoothing_window=5))
@@ -193,6 +194,17 @@ def _head_checks() -> list[CheckResult]:
     ss = float(np.std(smooth[20:]))
     out.append(CheckResult("head", "smoothing_reduces_jitter", "smooth_std < raw_std", "-",
                            f"smooth={ss:.3f} raw={rs:.3f}", ss < rs))
+
+    est3 = HeadEstimator(HeadParams(mode="anatomical", min_conf=0.3, smoothing_alpha=1.0, smoothing_window=1))
+    for _ in range(5):
+        est3.update(Track(track_id=4, x=400, y=300, w=56, h=130, conf=0.97,
+                          state=TrackState.CONFIRMED, t_capture=0.0, age=5, hits=5, misses=0))
+    occ = est3.update(Track(track_id=4, x=400, y=333, w=57, h=98, conf=0.97,
+                            state=TrackState.CONFIRMED, t_capture=0.0, age=6, hits=6, misses=0))
+    err = abs(occ.head_y - 318.2) if occ.head_y is not None else float("inf")
+    out.append(CheckResult("head", "shape_completion_top", "head_y error<1px", "1.0",
+                           f"err={err:.2f}px, conf={occ.head_conf:.3f}",
+                           err < 1.0 and occ.head_conf < 0.97))
     return out
 
 
@@ -256,13 +268,13 @@ def _pipeline_checks() -> list[CheckResult]:
                            f"match={rep.det_match_rate:.2f}, act={rep.activation_fraction:.2f}", ok))
 
     rep = evaluate_scenario(cfg, build_scenario("multi"))
-    ok = len(rep.unique_confirmed_ids) >= 2
-    out.append(CheckResult("pipeline", "multi_tracks", ">=2 ids", "exact",
-                           f"{len(rep.unique_confirmed_ids)} ids", ok))
+    ok = len(rep.unique_confirmed_ids) == 3 and rep.det_match_rate > 0.95
+    out.append(CheckResult("pipeline", "multi_tracks", "3 ids, match>0.95", "exact",
+                           f"{len(rep.unique_confirmed_ids)} ids, match={rep.det_match_rate:.2f}", ok))
 
     rep = evaluate_scenario(cfg, build_scenario("disappear"))
-    ok = (not rep.final_target_valid) and rep.final_assist_state in ("target_lost", "invalid_target")
-    out.append(CheckResult("pipeline", "disappear_lost", "invalid + lost state", "-",
+    ok = (not rep.final_target_valid) and rep.final_assist_state == "target_lost"
+    out.append(CheckResult("pipeline", "disappear_lost", "invalid + target_lost", "-",
                            f"valid={rep.final_target_valid}, state={rep.final_assist_state}", ok))
 
     rep = evaluate_scenario(cfg, build_scenario("reappear"))
@@ -271,14 +283,18 @@ def _pipeline_checks() -> list[CheckResult]:
                            f"stability={rep.id_stability}", ok))
 
     rep = evaluate_scenario(cfg, build_scenario("resolution_change"))
-    ok = rep.n_frames == 300 and rep.det_match_rate > 0.7
-    out.append(CheckResult("pipeline", "resolution_change", "300 frames, match>0.7", "-",
-                           f"n={rep.n_frames}, match={rep.det_match_rate:.2f}", ok))
+    ok = (rep.n_frames == 300 and rep.det_match_rate > 0.9
+          and len(rep.unique_confirmed_ids) == 1)
+    out.append(CheckResult("pipeline", "resolution_change", "300 frames, match>0.9, 1 id", "-",
+                           f"n={rep.n_frames}, match={rep.det_match_rate:.2f}, "
+                           f"ids={len(rep.unique_confirmed_ids)}", ok))
 
     rep = evaluate_scenario(cfg, build_scenario("long_session"))
-    ok = rep.n_frames == 2000 and rep.det_match_rate > 0.8
-    out.append(CheckResult("pipeline", "long_session", "2000 frames, match>0.8", "-",
-                           f"n={rep.n_frames}, match={rep.det_match_rate:.2f}", ok))
+    ok = (rep.n_frames == 2000 and rep.det_match_rate > 0.9
+          and len(rep.unique_confirmed_ids) <= 2)
+    out.append(CheckResult("pipeline", "long_session", "2000 frames, match>0.9, <=2 ids", "-",
+                           f"n={rep.n_frames}, match={rep.det_match_rate:.2f}, "
+                           f"ids={len(rep.unique_confirmed_ids)}", ok))
 
     rep = evaluate_scenario(cfg, build_scenario("static"), player_hold=False)
     out.append(CheckResult("pipeline", "no_hold_no_activation", "act=0.0", "1e-9",

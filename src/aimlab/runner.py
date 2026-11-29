@@ -7,6 +7,7 @@ stale frames), and publishes a snapshot. Queues never grow without bound.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
@@ -15,6 +16,8 @@ from aimlab.contracts import Frame, MetricsSnapshot
 from aimlab.logging.setup import EventLogger
 from aimlab.pipeline import Pipeline
 from aimlab.state.bus import LatestSlot, SnapshotBus
+
+_log = logging.getLogger("aimlab.runner")
 
 
 class ThreadedRunner:
@@ -32,11 +35,12 @@ class ThreadedRunner:
         self._done = threading.Event()
         self._capture_thread: threading.Thread | None = None
         self._worker_thread: threading.Thread | None = None
+        self._dropped_reported = 0
 
     def _capture(self) -> None:
-        self.source.open()
         i = 0
         try:
+            self.source.open()
             while not self._stop.is_set():
                 if self.max_frames is not None and i >= self.max_frames:
                     break
@@ -50,7 +54,13 @@ class ThreadedRunner:
                     if elapsed < target_dt:
                         time.sleep(target_dt - elapsed)
                 i += 1
+        except Exception:
+            _log.exception("capture thread failed")
         finally:
+            try:
+                self.source.close()
+            except Exception:
+                _log.exception("capture source close failed")
             self._done.set()
 
     def _worker(self) -> None:
@@ -76,17 +86,25 @@ class ThreadedRunner:
                     )
             except Exception:
                 self.pipeline.metrics.errors += 1
+                _log.exception("processing failed for frame seq=%s", frame.seq)
 
     def run(self, join_timeout: float = 30.0) -> int:
         self._stop.clear()
         self._done.clear()
+        self.processed = 0
         self._capture_thread = threading.Thread(target=self._capture, daemon=True)
         self._worker_thread = threading.Thread(target=self._worker, daemon=True)
         self._capture_thread.start()
         self._worker_thread.start()
         self._capture_thread.join(timeout=join_timeout)
         self._worker_thread.join(timeout=join_timeout)
-        self.pipeline.metrics.dropped_queue += self.slot.dropped
+        if self._capture_thread.is_alive() or self._worker_thread.is_alive():
+            _log.warning("runner threads still alive after %.1fs; requesting stop", join_timeout)
+            self.stop()
+            self._capture_thread.join(timeout=1.0)
+            self._worker_thread.join(timeout=1.0)
+        self.pipeline.metrics.dropped_queue += self.slot.dropped - self._dropped_reported
+        self._dropped_reported = self.slot.dropped
         return self.processed
 
     def stop(self) -> None:

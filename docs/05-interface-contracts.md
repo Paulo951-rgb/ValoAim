@@ -12,7 +12,8 @@ contradicts this document, the document (and `contracts.py`) must be updated fir
 | Timestamps | `t_capture` = monotonic seconds (`clock.monotonic_now`), never wall clock |
 | Latency | `(now - t_capture) * 1000` ms, or differences of monotonic timestamps |
 | Confidence | float in `[0, 1]` |
-| Angles | degrees; FOV is horizontal |
+| Angles | degrees; `fov_h_deg` is horizontal, `fov_v_deg` is vertical |
+| Frame interval | `Frame.dt` = nominal source interval in seconds (`1/fps`), optional |
 | Mouse delta | raw counts (float); the sink rounds/clamps to integers |
 | Array layout | BGR `uint8` HxWx3 for images (OpenCV convention) |
 
@@ -25,8 +26,11 @@ contradicts this document, the document (and `contracts.py`) must be updated fir
 | `image` | `np.ndarray` | BGR image, 2D or 3D, non-empty |
 | `seq` | int | source sequence number |
 | `source` | str | backend name |
+| `dt` | float\|None | nominal source interval (s); `None` = unknown |
 
-Derived: `width`, `height`. Raises `ContractError` on non-array/empty/bad-rank image.
+Derived: `width`, `height`. Raises `ContractError` on non-array/empty/bad-rank image,
+or `dt <= 0` when set. `dt` is the controller timestep for that frame; the pipeline
+falls back to the previous timestamp delta, then to `1/analysis_fps`.
 
 ### `Detection`
 | Field | Type | Meaning |
@@ -107,12 +111,19 @@ close() -> None
 
 ### `ByteTracker` (`tracking/bytetrack.py`)
 ```python
-step(detections: list[Detection], t_capture: float) -> list[Track]
+step(detections: list[Detection], t_capture: float,
+     frame_size: tuple[int, int] | None = None) -> list[Track]
 reset() -> None
 ```
+`frame_size` is the current frame `(width, height)`. When it differs from the previous
+call, every Kalman state and covariance is rescaled before prediction, so a window or
+resolution change does not break IoU association or create new ids. `None` disables
+the rescale (unit tests that do not model resolution).
 Raises `TrackingError` if `t_capture` is not monotonic. Association: high-score pass
-then low-score pass, IoU ≥ `match_iou`; tentative→confirmed after `min_hits`; removed
-after `max_lost` consecutive misses.
+then low-score pass, IoU ≥ `match_iou`; unmatched pairs get a centre-distance fallback
+(`center_gate` × box diagonal) to survive fast motion and direction reversals.
+Tentative→confirmed after `min_hits`. Removal uses `max_lost_ms` when set (wall-clock
+grace, frame-rate independent), otherwise `max_lost` consecutive misses.
 
 ### `HeadEstimator` (`head/estimator.py`)
 ```python
@@ -122,6 +133,13 @@ reset() -> None
 ```
 Modes: `anatomical`, `pose` (falls back to anatomical on low pose confidence).
 Temporal EMA + median window. `head_conf < min_conf` ⇒ head cleared.
+
+`shape_completion` (default on) restores a clipped box side from the recent full-box
+history when exactly one edge is stable and the box shrank by more than
+`shape_tolerance`. It recovers the anatomical head under top/side occlusion after the
+target has been seen fully; it cannot recover an occlusion present from the first
+frame. Completed estimates get `head_conf *= shape_conf_factor`. This is a temporal
+heuristic, validated only on the synthetic scene.
 
 ### `TargetSelector` (`target/selector.py`)
 ```python
@@ -144,10 +162,14 @@ Fixed post-processing order: dead-zone → magnitude clamp → slew-rate limit.
 ### `AimEngine` (`math/aim_engine.py`)
 ```python
 update(*, crosshair_x, crosshair_y, head_x, head_y, frame_width,
-       t_capture, dt, stale=False) -> AimResult
+       frame_height=None, t_capture, dt, stale=False) -> AimResult
 ```
 `AimResult(correction, step_px, counts|None, calibrated)`.
-`counts` is `None` when `counts_per_degree <= 0` (uncalibrated ⇒ never applied).
+Conversion is per axis: `deg_per_px_x = fov_h_deg / frame_width`;
+`deg_per_px_y = fov_v_deg / frame_height`, where `fov_v_deg` is explicit or derived
+from the rectilinear relation `tan(fov_v/2) = tan(fov_h/2) * height / width`.
+Using `fov_h/frame_width` for both axes makes vertical counts ~17.8 % too low at
+16:9 (the correct vertical scale is 21.7 % larger). `counts` is `None` when `counts_per_degree <= 0` (uncalibrated ⇒ never applied).
 
 ### `AssistStateMachine` (`control/assist.py`)
 ```python
@@ -170,9 +192,10 @@ run(source, max_frames=None, realtime=False, on_result=None) -> list[ProcessResu
 snapshot() -> MetricsSnapshot
 reset() -> None
 ```
-`ProcessResult` fields: `t_capture, dropped_stale, detections, tracks, target,
+`ProcessResult` fields: `t_capture, dt, dropped_stale, detections, tracks, target,
 assist_state, aim, command, latency_capture_ms, latency_detect_ms,
-latency_math_ms, latency_total_ms`.
+latency_math_ms, latency_total_ms`. `dt` is the timestep actually passed to the
+controller, so PID/interpolation results are reproducible at a forced frame rate.
 
 ### `ThreadedRunner` (`runner.py`)
 ```python
@@ -181,6 +204,9 @@ run(join_timeout=30.0) -> int   # number of processed frames
 stop() -> None
 ```
 Capture thread → `LatestSlot` → worker thread → `SnapshotBus` + optional `EventLogger`.
+The capture thread always closes the source (`try/finally`) and signals completion even
+if `open()` or `read()` raises, so `run()` cannot hang. Per-frame worker exceptions are
+counted in `metrics.errors` and logged; the slot drops frames rather than growing.
 
 ### `PipelineMetrics` (`metrics/aggregator.py`)
 Collectors: `latency_total/capture/detect/math`, `capture_rate`, `detect_rate`,
@@ -212,17 +238,19 @@ All models use `extra="forbid"`. Every field has a description in the schema.
 | Section | Fields |
 |---|---|
 | `capture` | `source, width, height, target_fps, replay_path, loop, stale_ms, window_title` |
-| `detection` | `backend, conf_threshold, nms_iou, model_path, input_size, class_names, blob_hsv_low, blob_hsv_high, blob_min_area` |
-| `tracking` | `high_thresh, low_thresh, match_iou, max_lost, min_hits, kalman_std_weight_position, kalman_std_weight_velocity` |
-| `head` | `mode, anatomical_ratio, min_conf, smoothing_alpha, smoothing_window` |
+| `detection` | `backend, conf_threshold, nms_iou, model_path, input_size, class_names, class_ids, blob_hsv_low, blob_hsv_high, blob_min_area` |
+| `tracking` | `high_thresh, low_thresh, match_iou, center_gate, max_lost, max_lost_ms, min_hits, kalman_std_weight_position, kalman_std_weight_velocity` |
+| `head` | `mode, anatomical_ratio, min_conf, smoothing_alpha, smoothing_window, shape_completion, shape_tolerance, shape_history, shape_conf_factor` |
 | `target` | `mode, zone_radius_px, max_dist_px, lock_ms, w_distance, w_confidence, w_stability, switch_margin` |
-| `math` | `controller, kp, ki, kd, integral_clamp, deadzone_px, max_step_px, max_speed_px_s, curve, fov_h_deg, counts_per_degree` |
+| `math` | `controller, kp, ki, kd, integral_clamp, deadzone_px, max_step_px, max_speed_px_s, curve, fov_h_deg, fov_v_deg, counts_per_degree` |
 | `control` | `backend, require_player_hold, max_counts_per_tick, endpoint` |
 | `performance` | `analysis_fps, metrics_window` |
+| `logging` | `level, file` (`file=""` disables the file handler) |
 
 `config/loader.py`:
 - `load_config(path) -> AppConfig` (raises `ConfigError` on bad YAML/validation);
-- `save_config(cfg, path)` writes `<path>.bak-<utc>` first if the file exists;
+- `save_config(cfg, path)` copies an existing file to
+  `<stem>.backup-<YYYYmmdd-HHMMSS><suffix>` first (counter suffix on collision);
 - `ensure_default_config(path)` creates a documented default if absent;
 - `config_hash(cfg) -> str` stable SHA-256 of the canonical JSON.
 

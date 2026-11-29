@@ -12,5 +12,6 @@ def make_detector(cfg: DetectionConfig) -> Detector:
     if cfg.backend == "color_blob":
         return ColorBlobDetector(cfg.blob_hsv_low, cfg.blob_hsv_high, cfg.blob_min_area, cfg.conf_threshold)
     if cfg.backend == "yolo_onnx":
-        return YoloOnnxDetector(cfg.model_path, cfg.input_size, cfg.conf_threshold, cfg.nms_iou, cfg.class_names)
+        return YoloOnnxDetector(cfg.model_path, cfg.input_size, cfg.conf_threshold, cfg.nms_iou,
+                                cfg.class_names, cfg.class_ids)
     raise ValueError(f"unknown detection backend {cfg.backend!r}")

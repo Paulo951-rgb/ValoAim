@@ -31,6 +31,14 @@ def test_kalman_update_same_box_is_stable():
     assert h == pytest.approx(80, abs=1.5)
 
 
+def test_kalman_rescale_matches_resolution_change():
+    kf = KalmanBoxFilter((10, 20, 40, 80))
+    kf.rescale(0.5, 0.25)
+    x, y, w, h = kf.state_xywh()
+    assert (x, y, w, h) == pytest.approx((10, 5, 10, 20))
+    assert kf.cov.shape == (8, 8)
+
+
 def test_kalman_learns_velocity_and_extrapolates():
     kf = KalmanBoxFilter((10, 20, 40, 80))
     x = 10.0

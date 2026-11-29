@@ -5,6 +5,7 @@ from aimlab.contracts import Frame
 from aimlab.detection.color_blob import ColorBlobDetector
 from aimlab.detection.yolo_onnx import (
     YoloOnnxDetector,
+    clip_boxes,
     decode_yolov8,
     nms,
     scale_boxes,
@@ -72,3 +73,37 @@ def test_yolo_detector_requires_model_and_runtime():
     # model path set but onnxruntime not installed here -> DetectionError
     with pytest.raises(DetectionError):
         YoloOnnxDetector("model.onnx", 640, 0.25, 0.5, ["person"]).open()
+
+
+def test_yolo_decode_class_filter():
+    pred = np.array([[[100, 50, 40, 20, 0.9, 0.1],
+                      [300, 50, 20, 20, 0.1, 0.8]]], dtype=float)
+    xyxy, scores, cls = decode_yolov8(pred, conf_thr=0.5, class_ids=[0])
+    assert len(xyxy) == 1
+    assert cls.tolist() == [0]
+    assert scores.tolist() == pytest.approx([0.9])
+
+
+def test_nms_per_class_keeps_same_box_of_other_class():
+    boxes = np.array([[0, 0, 10, 10], [0, 0, 10, 10]], dtype=float)
+    scores = np.array([0.9, 0.8])
+    assert nms(boxes, scores, iou_thr=0.5) == [0]
+    assert nms(boxes, scores, iou_thr=0.5, class_ids=[0, 1]) == [0, 1]
+
+
+def test_nms_rejects_mismatched_class_ids():
+    boxes = np.array([[0, 0, 10, 10]], dtype=float)
+    with pytest.raises(DetectionError):
+        nms(boxes, np.array([0.9]), iou_thr=0.5, class_ids=[0, 1])
+
+
+def test_clip_boxes_to_frame():
+    boxes = np.array([[-5, -5, 10, 10], [120, 70, 140, 90]], dtype=float)
+    out = clip_boxes(boxes, width=100, height=50)
+    assert out[0].tolist() == pytest.approx([0, 0, 10, 10])
+    assert out[1].tolist() == pytest.approx([100, 50, 100, 50])
+
+
+def test_yolo_rejects_out_of_range_class_id():
+    with pytest.raises(DetectionError):
+        YoloOnnxDetector("model.onnx", 640, 0.25, 0.5, ["person"], class_ids=[1])

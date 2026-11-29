@@ -22,7 +22,8 @@ def _summary_markdown(meta: dict, results: dict) -> str:
         "# Benchmark report",
         "",
         f"- Timestamp: {meta['timestamp']}",
-        f"- Version: {meta['version']} (git {str(meta['git_sha'])[:12]})",
+        f"- Version: {meta['version']} (git {str(meta['git_sha'])[:12]}"
+        f"{', dirty' if meta.get('git_dirty') else ''})",
         f"- Config hash: `{meta['config_hash']}`",
         f"- Platform: {meta['environment']['platform']}",
         f"- ONNX providers: {meta['environment']['hardware'].get('onnx_providers')}",
@@ -59,8 +60,8 @@ def run_benchmark(
     doc = {"meta": meta, "results": results}
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    sha8 = str(meta["git_sha"])[:8]
+    stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns() // 1_000_000 % 1000:03d}"
+    sha8 = str(meta["git_sha"])[:8] + ("-dirty" if meta.get("git_dirty") else "")
     json_path = out / f"bench-{stamp}-{sha8}.json"
     md_path = out / f"bench-{stamp}-{sha8}.md"
     json_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")

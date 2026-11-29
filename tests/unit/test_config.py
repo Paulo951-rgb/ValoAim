@@ -42,6 +42,22 @@ def test_save_backs_up_existing(tmp_path: Path):
     assert load_config(p).math.kp == 0.99
 
 
+def test_save_config_backup_collision_keeps_both(tmp_path: Path, monkeypatch):
+    p = tmp_path / "cfg.yaml"
+    save_config(AppConfig(), p, backup=False)
+    monkeypatch.setattr("aimlab.config.loader.time.strftime", lambda _fmt: "20260101-000000")
+    cfg1 = AppConfig()
+    cfg1.math.kp = 0.5
+    b1 = save_config(cfg1, p, backup=True)
+    cfg2 = AppConfig()
+    cfg2.math.kp = 0.7
+    b2 = save_config(cfg2, p, backup=True)
+    assert b1 is not None and b2 is not None and b1 != b2
+    assert b1.exists() and b2.exists()
+    assert b1.name.endswith("20260101-000000.yaml")
+    assert b2.name.endswith("20260101-000000-1.yaml")
+
+
 def test_unknown_key_rejected(tmp_path: Path):
     p = tmp_path / "bad.yaml"
     p.write_text("detection:\n  nope: 1\n", encoding="utf-8")

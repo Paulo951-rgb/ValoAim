@@ -9,12 +9,12 @@ inference, or the real game until re-measured on target.
 ## Delivered
 
 - `src/aimlab/` — 15 subpackages, typed contracts, pipeline, async runner, CLI.
-- `tests/` — 110 tests (unit + synthetic + replay).
+- `tests/` — 157 tests (unit + synthetic + replay).
 - `config/default.yaml` — generated, documented, hash-stable.
 - `docs/01..08` — audit, proposed architecture, blocking questions, detailed
   architecture, interface contracts, detection comparison, controller comparison,
-  this status.
-- `docs/validation-report.{md,json}` — 26 automatic checks.
+  this status, plus `docs/quality-audit.md` (defects found and fixed).
+- `docs/validation-report.{md,json}` — 27 automatic checks.
 - `benchmarks/bench-*.{json,md}` — 10 scenarios, reproducible metadata.
 - `scripts/` — install/run for Windows and Linux.
 
@@ -22,46 +22,51 @@ inference, or the real game until re-measured on target.
 
 ### Automated tests
 ```
-110 passed in ~3.6s
+157 passed
 ```
-Covers contracts, config backup/hash, controllers, aim engine, analysis, Kalman,
-ByteTrack, head, target, preprocess, synthetic scene, scenarios, capture, detection
-(blob + YOLO post-processing), assist machine, metrics, state bus, logging, meta,
-pipeline E2E, replay E2E, threaded runner, benchmark writer.
+Covers contracts, config backup/hash, controllers, aim engine, analysis, Kalman
+(including resolution rescale), ByteTrack (fast motion, time-based loss, occlusion
+re-identification, merge survival), head (including shape completion), target,
+preprocess, synthetic scene, scenarios, capture, detection (blob + YOLO
+post-processing incl. class filter/clip/per-class NMS), assist machine, metrics,
+state bus, logging, meta, pipeline E2E, replay E2E, threaded runner, benchmark writer.
 
-### Automatic validation — 26/26 passed
+### Automatic validation — 27/27 passed
 `docs/validation-report.md`. Highlights:
 
 | Module | Check | Measured |
 |---|---|---|
-| math | P gain / deadzone / convergence / overshoot / pixel→counts | exact |
+| math | P gain / deadzone / convergence / overshoot / pixel→counts / vertical FOV | exact |
 | tracking | 1 stable id / same id after gap / 2 ids for 2 targets | pass |
-| head | anatomical offset / low-conf rejected / smoothing reduces jitter | 1.03 vs 3.48 px std |
+| head | anatomical offset / low-conf rejected / smoothing reduces jitter / top-occlusion shape completion | 1.03 vs 3.48 px std; head error < 1 px after completion |
 | target | nearest / zone / lock-then-switch | pass |
 | detection | single bbox width / 3 targets / occluded lower conf | w=41, 3, 0.62 |
-| pipeline | static activation / moving / multi / disappear / reappear / resolution change / 2000-frame session / no-hold gating / stale rejection | all pass |
+| pipeline | static activation / moving / multi / disappear / reappear / resolution change (1 id) / 2000-frame session (≤2 ids) / no-hold gating / stale rejection | all pass |
 
 ### Benchmark (synthetic, CPU, 1280×720)
-One representative run; the committed artifact is
-`benchmarks/bench-20261129-113148-33865202.json`. FPS varies run-to-run on a shared CPU.
+Latest artifact in `benchmarks/` (one representative run; FPS varies run-to-run on a
+shared CPU). All values below are measured, not estimated.
 
-| Scenario | Frames | Measured FPS | Det match | Mean IoU | Activation | P50 ms |
+| Scenario | Frames | Measured FPS | Det match | Activation | Ids | P50 ms |
 |---|---|---|---|---|---|---|
-| static | 300 | 146.8 | 1.000 | — | 0.99 | 2.39 |
-| moving | 400 | 147.2 | 1.000 | — | 0.99 | 2.39 |
-| multi | 400 | 141.3 | 1.000 | — | — | 2.64 |
-| direction_change | 400 | 150.5 | 1.000 | — | — | 2.39 |
-| partial_occlusion | 300 | 149.7 | 1.000 | — | — | 2.39 |
-| close_targets | 300 | 144.3 | 1.000 | — | — | 2.52 |
-| disappear | 200 | 154.7 | 1.000 | — | — | 2.11 |
-| reappear | 200 | 148.3 | 1.000 | — | — | 2.40 |
-| resolution_change | 300 | 141.4 | 1.000 | — | — | 2.39 |
-| long_session | 2000 | 146.5 | 0.973 | 0.951 | — | 2.52 |
+| static | 300 | 147.9 | 1.000 | 0.99 | 1 | 2.41 |
+| moving | 400 | 148.4 | 1.000 | 1.00 | 1 | 2.40 |
+| multi | 400 | 145.6 | 1.000 | 1.00 | 3 | 2.67 |
+| direction_change | 400 | 146.7 | 1.000 | 1.00 | 1 | 2.42 |
+| partial_occlusion | 300 | 148.1 | 1.000 | 0.99 | 1 | 2.42 |
+| close_targets | 300 | 143.7 | 1.000 | 0.99 | 2 | 2.56 |
+| disappear | 200 | 150.0 | 1.000 | 0.29 | 1 | 2.22 |
+| reappear | 200 | 150.8 | 1.000 | 0.84 | 1 | 2.41 |
+| resolution_change | 300 | 120.7 | 1.000 | 0.99 | 1 | 2.40 |
+| long_session | 2000 | 144.9 | 0.973 | 1.00 | 2 | 2.58 |
 
-Long-session match is 0.973 (3890/4000) and produced 4 track ids for 2 bots. Cause:
-the colour-blob detector merges two same-coloured opponents when they overlap, so one
-detection covers two truth boxes and the tracker may spawn a new id on split. This is a
-real, documented limitation of the synthetic detector, not of the pipeline contracts.
+Long-session match is 0.973 (3890/4000): the colour-blob detector fuses two
+same-coloured opponents into one blob while they overlap, so the second truth box is
+temporarily unmatched. The tracker now preserves both ids across that merge
+(`max_lost_ms=1000`), and the 2000-frame session yields 2 ids for 2 bots (previously
+4). Resolution changes now yield 1 id for 1 bot (previously 3) thanks to Kalman state
+rescaling. `disappear` activation is 0.29 because the target is absent for the second
+half by design.
 
 ### Controller comparison (simulated 100 px step, dt=10 ms)
 | Controller | Settle | Overshoot | Final error |
@@ -70,6 +75,23 @@ real, documented limitation of the synthetic detector, not of the pipeline contr
 | PID | 620 ms | 19.00 px | 0.000 px |
 | interpolation | 580 ms | 0.00 px | 0.000 px |
 | curve (ease-out) | 290 ms | 0.00 px | 0.000 px |
+
+### Quality audit — real defects fixed
+
+Full evidence is in `docs/quality-audit.md`. Summary:
+
+| Defect | Before | After |
+|---|---|---|
+| PID/interp ignored `Frame.dt` | forced `1/analysis_fps` | per-frame `dt`, exposed in `ProcessResult` |
+| Vertical aim used horizontal FOV | −17.8 % vertical counts at 16:9 | per-axis FOV (explicit or rectilinear) |
+| YOLO post-processing | no class filter, global NMS, unclipped boxes | `class_ids`, per-class NMS, clip before scale |
+| Fast motion / frame-rate loss | 30 fps @1000 px/s fragmented; `max_lost` frame-based | centre gate; `max_lost_ms=1000` |
+| Two-bot merge | 4 ids for 2 bots (2000 frames) | 2 ids |
+| Resolution change | 3 ids for 1 bot | 1 id (Kalman rescale) |
+| Top-occluded head | +28.5 px (25 %), +56.9 px (50 %) | < 1 px after shape completion |
+| Runner lifecycle | possible hang/leak on open failure | `finally` close + completion flag |
+| Logging config | never applied | wired, idempotent |
+| Config backup collision | same-second backup overwritten | counter suffix |
 
 ## Status matrix
 
@@ -80,8 +102,8 @@ real, documented limitation of the synthetic detector, not of the pipeline contr
 | Real CV detection (blob) | **Done** | detection checks |
 | YOLO inference | **Partial** | post-processing tested; inference unvalidated (no model/runtime) |
 | RT-DETR / pose / head model | **Not done** | documented, not implemented |
-| Head estimation + confidence | **Done** | checks |
-| Tracking (Kalman + ByteTrack) | **Done** | checks |
+| Head estimation + confidence | **Done (synthetic)** | checks; shape completion needs prior full box; pose not validated |
+| Tracking (Kalman + ByteTrack) | **Done** | checks; measured motion limits documented |
 | Target selection + lock + zone | **Done** | checks |
 | Math engine + 4 controllers | **Done** | checks + comparison |
 | Player-held activation | **Done** | no-hold gating check; no fire path exists |

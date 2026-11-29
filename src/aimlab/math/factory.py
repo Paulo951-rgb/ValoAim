@@ -22,5 +22,6 @@ def controller_params_from_config(cfg: MathConfig) -> ControllerParams:
 
 def make_engine(cfg: MathConfig) -> AimEngine:
     controller: Controller = make_controller(cfg.controller, controller_params_from_config(cfg))
-    params = AimParams(fov_h_deg=cfg.fov_h_deg, counts_per_degree=cfg.counts_per_degree)
+    params = AimParams(fov_h_deg=cfg.fov_h_deg, fov_v_deg=cfg.fov_v_deg,
+                       counts_per_degree=cfg.counts_per_degree)
     return AimEngine(params, controller)

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from aimlab.config.loader import ensure_default_config, load_config
 from aimlab.config.schema import AppConfig
+from aimlab.logging.setup import configure_logging
 from aimlab.meta import collect_meta
 from aimlab.system import describe_hardware
 
@@ -36,6 +37,7 @@ def cmd_benchmark(args) -> int:
     from aimlab.benchmark.runner import run_benchmark
 
     cfg = _load_or_default(args.config)
+    configure_logging(cfg.logging.level, cfg.logging.file)
     scenarios = None if args.scenarios in (None, "all") else [s.strip() for s in args.scenarios.split(",")]
     doc = run_benchmark(cfg, scenarios=scenarios, out_dir=args.out or "benchmarks")
     print(f"Benchmark written to {doc['_json_path']}")
@@ -65,6 +67,7 @@ def cmd_run(args) -> int:
     from aimlab.sim.scenarios import build_scenario
 
     cfg = _load_or_default(args.config)
+    configure_logging(cfg.logging.level, cfg.logging.file)
     rep = evaluate_scenario(cfg, build_scenario(args.scenario), max_frames=args.frames)
     print(json.dumps(rep.to_dict(), indent=2))
     return 0
@@ -130,6 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    configure_logging()
     return args.func(args)
 
 

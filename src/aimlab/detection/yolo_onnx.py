@@ -15,13 +15,19 @@ from aimlab.detection.base import Detector
 from aimlab.errors import DetectionError
 from aimlab.geometry import iou_matrix
 from aimlab.preprocess.ops import letterbox
+from aimlab.system import select_providers
 
 
-def decode_yolov8(pred: np.ndarray, conf_thr: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def decode_yolov8(
+    pred: np.ndarray,
+    conf_thr: float,
+    class_ids: list[int] | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Decode raw YOLOv8 output into (xyxy, scores, class_ids) in input coords.
 
     Expects anchor-major shape ``(N, 4+nc)`` or ``(1, N, 4+nc)``. Callers that
-    receive channel-major output ``(1, 4+nc, N)`` must transpose first.
+    receive channel-major output ``(1, 4+nc, N)`` must transpose first. When
+    ``class_ids`` is given, only those classes are kept (e.g. ``[0]`` for person).
     """
     arr = np.asarray(pred, dtype=float)
     if arr.ndim == 3:
@@ -35,6 +41,8 @@ def decode_yolov8(pred: np.ndarray, conf_thr: float) -> tuple[np.ndarray, np.nda
     cls_ids = cls_scores.argmax(axis=1)
     scores = cls_scores[np.arange(arr.shape[0]), cls_ids]
     keep = scores >= conf_thr
+    if class_ids:
+        keep &= np.isin(cls_ids, np.asarray(class_ids, dtype=int))
     boxes, scores, cls_ids = boxes[keep], scores[keep], cls_ids[keep]
     xyxy = np.empty_like(boxes)
     xyxy[:, 0] = boxes[:, 0] - boxes[:, 2] / 2.0
@@ -44,10 +52,7 @@ def decode_yolov8(pred: np.ndarray, conf_thr: float) -> tuple[np.ndarray, np.nda
     return xyxy, scores, cls_ids
 
 
-def nms(boxes: np.ndarray, scores: np.ndarray, iou_thr: float) -> list[int]:
-    """Greedy non-maximum suppression; returns kept indices."""
-    boxes = np.asarray(boxes, dtype=float).reshape(-1, 4)
-    scores = np.asarray(scores, dtype=float).reshape(-1)
+def _nms_single_class(boxes: np.ndarray, scores: np.ndarray, iou_thr: float) -> list[int]:
     order = scores.argsort()[::-1]
     keep: list[int] = []
     while order.size > 0:
@@ -61,11 +66,46 @@ def nms(boxes: np.ndarray, scores: np.ndarray, iou_thr: float) -> list[int]:
     return keep
 
 
+def nms(
+    boxes: np.ndarray,
+    scores: np.ndarray,
+    iou_thr: float,
+    class_ids: np.ndarray | list[int] | None = None,
+) -> list[int]:
+    """Greedy non-maximum suppression; returns kept indices.
+
+    With ``class_ids``, suppression is per class (a person box never suppresses a
+    different class); without it, suppression is class-agnostic.
+    """
+    boxes = np.asarray(boxes, dtype=float).reshape(-1, 4)
+    scores = np.asarray(scores, dtype=float).reshape(-1)
+    if class_ids is None:
+        return _nms_single_class(boxes, scores, iou_thr)
+    cls = np.asarray(class_ids).reshape(-1)
+    if cls.size != scores.size:
+        raise DetectionError("nms: class_ids and scores must have the same length")
+    keep: list[int] = []
+    for c in np.unique(cls):
+        idx = np.where(cls == c)[0]
+        local = _nms_single_class(boxes[idx], scores[idx], iou_thr)
+        keep.extend(int(idx[i]) for i in local)
+    keep.sort(key=lambda i: float(scores[i]), reverse=True)
+    return keep
+
+
 def scale_boxes(boxes: np.ndarray, ratio: float, pad: tuple[int, int]) -> np.ndarray:
     """Map boxes from letterboxed input coords back to original image coords."""
     b = np.asarray(boxes, dtype=float).copy()
     b[:, [0, 2]] = (b[:, [0, 2]] - pad[0]) / ratio
     b[:, [1, 3]] = (b[:, [1, 3]] - pad[1]) / ratio
+    return b
+
+
+def clip_boxes(boxes: np.ndarray, width: int, height: int) -> np.ndarray:
+    """Clip xyxy boxes to the frame; boxes fully outside become zero-area."""
+    b = np.asarray(boxes, dtype=float).copy()
+    b[:, [0, 2]] = np.clip(b[:, [0, 2]], 0.0, float(width))
+    b[:, [1, 3]] = np.clip(b[:, [1, 3]], 0.0, float(height))
     return b
 
 
@@ -75,12 +115,19 @@ class YoloOnnxDetector(Detector):
     validated_on_target = False
 
     def __init__(self, model_path: str, input_size: int, conf_thr: float, iou_thr: float,
-                 class_names: list[str]) -> None:
+                 class_names: list[str], class_ids: list[int] | None = None) -> None:
         self.model_path = model_path
         self.input_size = input_size
         self.conf_thr = conf_thr
         self.iou_thr = iou_thr
         self.class_names = class_names
+        self.class_ids = list(class_ids or [])
+        if self.class_ids and self.class_names:
+            invalid = [c for c in self.class_ids if c < 0 or c >= len(self.class_names)]
+            if invalid:
+                raise DetectionError(
+                    f"class_ids {invalid} out of range for class_names of length {len(self.class_names)}"
+                )
         self._session = None
         self._input_name = ""
 
@@ -92,7 +139,8 @@ class YoloOnnxDetector(Detector):
         except ImportError as exc:  # pragma: no cover - depends on environment
             raise DetectionError("onnxruntime is not installed; cannot run YOLO backend") from exc
         try:
-            self._session = ort.InferenceSession(self.model_path, providers=ort.get_available_providers())
+            providers = select_providers() or ort.get_available_providers()
+            self._session = ort.InferenceSession(self.model_path, providers=providers)
             self._input_name = self._session.get_inputs()[0].name
         except Exception as exc:  # pragma: no cover - depends on model
             raise DetectionError(f"failed to load ONNX model {self.model_path}: {exc}") from exc
@@ -107,9 +155,9 @@ class YoloOnnxDetector(Detector):
             pred = pred[0]
         if pred.shape[0] < pred.shape[1]:  # channel-major (4+nc, N) -> (N, 4+nc)
             pred = pred.T
-        xyxy, scores, cls_ids = decode_yolov8(pred, self.conf_thr)
-        xyxy = scale_boxes(xyxy, ratio, pad)
-        keep = nms(xyxy, scores, self.iou_thr)
+        xyxy, scores, cls_ids = decode_yolov8(pred, self.conf_thr, self.class_ids)
+        xyxy = clip_boxes(scale_boxes(xyxy, ratio, pad), frame.width, frame.height)
+        keep = nms(xyxy, scores, self.iou_thr, cls_ids)
         dets: list[Detection] = []
         for j, i in enumerate(keep):
             x1, y1, x2, y2 = xyxy[i]

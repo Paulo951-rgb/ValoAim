@@ -73,3 +73,54 @@ def test_smoothing_reduces_jitter():
     raw_std = float(np.std(raw[20:]))
     smooth_std = float(np.std(smooth[20:]))
     assert smooth_std < raw_std
+
+
+def _full_box(est, frames=5):
+    out = None
+    for _ in range(frames):
+        out = est.update(mk_track(cx=428, cy=365, w=56, h=130, conf=0.97))
+    return out
+
+
+def _est(**kwargs):
+    params = dict(mode="anatomical", min_conf=0.3, smoothing_alpha=1.0, smoothing_window=1)
+    params.update(kwargs)
+    return HeadEstimator(HeadParams(**params))
+
+
+def test_shape_completion_recovers_top_occlusion():
+    est = _est()
+    _full_box(est)
+    occluded = est.update(mk_track(cx=428.5, cy=382, w=57, h=98, conf=0.97))
+    assert occluded.head_y == pytest.approx(318.2, abs=1.0)
+    assert occluded.head_x == pytest.approx(428.5, abs=1.0)
+    assert occluded.head_conf == pytest.approx(0.97 * 0.9, abs=1e-6)
+
+
+def test_shape_completion_recovers_side_occlusion():
+    for occluded_x, occluded_w in ((415.0, 42.0), (400.0, 42.0)):
+        est = _est()
+        _full_box(est)
+        out = est.update(mk_track(cx=occluded_x + occluded_w / 2, cy=365, w=occluded_w, h=130, conf=0.97))
+        assert out.head_x == pytest.approx(428.0, abs=1.0)
+
+
+def test_shape_completion_ignores_uniform_scale_change():
+    est = _est()
+    _full_box(est)
+    scaled = est.update(mk_track(cx=342.4, cy=292, w=44.8, h=104, conf=0.97))
+    assert scaled.head_y == pytest.approx(240.0 + 0.14 * 104, abs=1.0)
+    assert scaled.head_conf == pytest.approx(0.97, abs=1e-6)
+
+
+def test_shape_completion_disabled_keeps_bias():
+    est = _est(shape_completion=False)
+    _full_box(est)
+    out = est.update(mk_track(cx=428.5, cy=382, w=57, h=98, conf=0.97))
+    assert out.head_y == pytest.approx(333.0 + 0.14 * 98, abs=1.0)
+
+
+def test_shape_completion_needs_history():
+    est = _est()
+    out = est.update(mk_track(cx=428.5, cy=382, w=57, h=98, conf=0.97))
+    assert out.head_y == pytest.approx(333.0 + 0.14 * 98, abs=1.0)

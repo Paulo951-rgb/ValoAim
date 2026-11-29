@@ -1,4 +1,5 @@
 import json
+import logging
 
 from aimlab.logging.setup import EventLogger, configure_logging
 
@@ -18,3 +19,10 @@ def test_event_logger_writes_jsonl(tmp_path):
 def test_configure_logging_returns_logger():
     logger = configure_logging("DEBUG")
     assert logger.name == "aimlab"
+
+
+def test_configure_logging_is_idempotent():
+    for _ in range(3):
+        configure_logging("INFO")
+    names = [h.name for h in logging.getLogger("aimlab").handlers]
+    assert names.count("aimlab-stderr") == 1

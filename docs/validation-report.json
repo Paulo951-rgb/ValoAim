@@ -1,9 +1,10 @@
 {
   "meta": {
-    "timestamp": "2026-11-29T11:30:46Z",
-    "git_sha": "3386520208ea375c5bf004b8499e561617a897a5",
+    "timestamp": "2026-11-29T12:22:11Z",
+    "git_sha": "5de6fea49e4e7016e1680789ed1f9611f40473d2",
+    "git_dirty": true,
     "version": "0.1.0",
-    "config_hash": "a1d15d2c0b0c1dffab64fea355c7bd3a26bc3fc091ab663bbf924107e8121bae",
+    "config_hash": "1484d70d37ba20e7722a07238aedf010dfa401bf02c733ac8f9991ec1926a9e0",
     "config": {
       "capture": {
         "source": "synthetic",
@@ -24,6 +25,9 @@
         "class_names": [
           "person"
         ],
+        "class_ids": [
+          0
+        ],
         "blob_hsv_low": [
           0,
           120,
@@ -40,7 +44,9 @@
         "high_thresh": 0.5,
         "low_thresh": 0.1,
         "match_iou": 0.3,
+        "center_gate": 0.5,
         "max_lost": 30,
+        "max_lost_ms": 1000.0,
         "min_hits": 3,
         "kalman_std_weight_position": 0.05,
         "kalman_std_weight_velocity": 0.00625
@@ -50,7 +56,11 @@
         "anatomical_ratio": 0.14,
         "min_conf": 0.3,
         "smoothing_alpha": 0.5,
-        "smoothing_window": 5
+        "smoothing_window": 5,
+        "shape_completion": true,
+        "shape_tolerance": 0.15,
+        "shape_history": 5,
+        "shape_conf_factor": 0.9
       },
       "target": {
         "mode": "auto",
@@ -73,6 +83,7 @@
         "max_speed_px_s": 4000.0,
         "curve": "ease_out_quad",
         "fov_h_deg": 103.0,
+        "fov_v_deg": null,
         "counts_per_degree": 30.0
       },
       "control": {
@@ -83,13 +94,11 @@
       },
       "performance": {
         "analysis_fps": 120.0,
-        "queue_size": 4,
         "metrics_window": 600
       },
       "logging": {
         "level": "INFO",
-        "file": "logs/aimlab.log",
-        "json_lines": false
+        "file": ""
       }
     },
     "environment": {
@@ -113,12 +122,15 @@
       "pydantic": "2.14.4",
       "scipy": "1.18.1",
       "psutil": "7.2.2",
-      "PIL": "13.0.0"
+      "PIL": "13.0.0",
+      "yaml": "6.0.4",
+      "pytest": "9.2.0",
+      "onnxruntime": "missing"
     }
   },
   "summary": {
-    "total": 26,
-    "passed": 26,
+    "total": 27,
+    "passed": 27,
     "failed": 0
   },
   "checks": [
@@ -222,6 +234,15 @@
       "detail": ""
     },
     {
+      "module": "head",
+      "name": "shape_completion_top",
+      "expected": "head_y error<1px",
+      "tolerance": "1.0",
+      "measured": "err=0.00px, conf=0.873",
+      "passed": true,
+      "detail": ""
+    },
+    {
       "module": "target",
       "name": "nearest",
       "expected": "id=2",
@@ -296,18 +317,18 @@
     {
       "module": "pipeline",
       "name": "multi_tracks",
-      "expected": ">=2 ids",
+      "expected": "3 ids, match>0.95",
       "tolerance": "exact",
-      "measured": "3 ids",
+      "measured": "3 ids, match=1.00",
       "passed": true,
       "detail": ""
     },
     {
       "module": "pipeline",
       "name": "disappear_lost",
-      "expected": "invalid + lost state",
+      "expected": "invalid + target_lost",
       "tolerance": "-",
-      "measured": "valid=False, state=invalid_target",
+      "measured": "valid=False, state=target_lost",
       "passed": true,
       "detail": ""
     },
@@ -323,18 +344,18 @@
     {
       "module": "pipeline",
       "name": "resolution_change",
-      "expected": "300 frames, match>0.7",
+      "expected": "300 frames, match>0.9, 1 id",
       "tolerance": "-",
-      "measured": "n=300, match=1.00",
+      "measured": "n=300, match=1.00, ids=1",
       "passed": true,
       "detail": ""
     },
     {
       "module": "pipeline",
       "name": "long_session",
-      "expected": "2000 frames, match>0.8",
+      "expected": "2000 frames, match>0.9, <=2 ids",
       "tolerance": "-",
-      "measured": "n=2000, match=0.97",
+      "measured": "n=2000, match=0.97, ids=2",
       "passed": true,
       "detail": ""
     },

@@ -58,6 +58,7 @@ class SyntheticSource(FrameSource):
             validated_here=True,
             validated_on_target=False,
         )
-        frame = Frame(t_capture=monotonic_now(), image=image, seq=self._i, source="synthetic")
+        frame = Frame(t_capture=monotonic_now(), image=image, seq=self._i, source="synthetic",
+                      dt=1.0 / self.fps)
         self._i += 1
         return frame

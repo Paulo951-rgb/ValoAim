@@ -22,8 +22,8 @@ unvalidated. Nothing is faked.
 |---|---|---|
 | Typed contracts, config (backup + hash) | **Implemented, tested** | `contracts.py`, `config/` |
 | Math engine + P / PID / interpolation / curve controllers | **Implemented, tested** | `math/` |
-| Tracking (Kalman + ByteTrack association) | **Implemented, tested** | `tracking/` |
-| Head estimation (anatomical / pose / temporal) | **Implemented, tested** | `head/` |
+| Tracking (Kalman + ByteTrack association) | **Implemented, tested** | `tracking/`; fast-motion gate, time-based loss, resolution rescale |
+| Head estimation (anatomical / pose / temporal / shape completion) | **Implemented, tested** | `head/` |
 | Target selection (auto / nearest / zone / lock) | **Implemented, tested** | `target/` |
 | Activation state machine (player-held) | **Implemented, tested** | `control/assist.py` |
 | Detection — colour blob | **Implemented, tested** | real CV on rendered frames |
@@ -75,7 +75,7 @@ Windows install: `scripts/install_windows.ps1` (Python 3.11+; no GPU assumed).
 
 | Command | Purpose |
 |---|---|
-| `python -m aimlab.cli validate` | Run 26 automatic checks → `docs/validation-report.{md,json}` |
+| `python -m aimlab.cli validate` | Run 27 automatic checks → `docs/validation-report.{md,json}` |
 | `python -m aimlab.cli benchmark` | Run all 10 scenarios → `benchmarks/bench-*.{json,md}` |
 | `python -m aimlab.cli controllers` | Controller comparison → `docs/controller-comparison.md` |
 | `python -m aimlab.cli scenarios` | List the 10 mandatory scenarios |
@@ -85,12 +85,14 @@ Windows install: `scripts/install_windows.ps1` (Python 3.11+; no GPU assumed).
 
 ## Measured results (this environment, CPU only, 1280×720 synthetic)
 
-- **Tests:** 110 passed.
-- **Validation:** 26/26 checks passed (`docs/validation-report.md`).
-- **Benchmark:** 141–155 measured FPS end-to-end (capture→detect→track→math),
+- **Tests:** 157 passed.
+- **Validation:** 27/27 checks passed (`docs/validation-report.md`).
+- **Benchmark:** 120–151 measured FPS end-to-end (capture→detect→track→math),
   detection match rate 1.000 on 9/10 scenarios and 0.973 over the 2000-frame
-  long session; P50 total latency ≈ 2.4 ms (one representative run; see
+  long session; P50 total latency ≈ 2.4–2.7 ms (one representative run; see
   `benchmarks/`).
+- **Tracking:** the 2000-frame two-bot session yields 2 ids (was 4); the
+  1280×720 → 960×540 → 1600×900 scenario yields 1 id (was 3).
 
 These numbers describe the synthetic harness on this Linux CPU. They are **not**
 claims about Windows, GPU inference, or the real game.
@@ -132,10 +134,20 @@ config/default.yaml   docs/   benchmarks/   scripts/
    implemented.
 3. The colour-blob detector is real but only valid for the synthetic scene; it is
    not a person detector.
-4. No GPU/VRAM telemetry here, so those metrics are reported as `None`, never
+4. Two same-coloured bots fuse into one blob while they overlap. Ids survive the
+   merge (`max_lost_ms=1000`), but the aim point is the merged centre until they
+   separate; blobs longer than ~1 s can still fragment one id.
+5. Tracking is stable up to the measured motion limits (800/1600/3200 px/s at
+   30/60/120 fps; reversals 1000/2000/2400 px/s). Above them ids fragment.
+6. Head shape completion needs ≥3 prior full-box frames; an occlusion present
+   from the first frame keeps the anatomical bias.
+7. No GPU/VRAM telemetry here, so those metrics are reported as `None`, never
    fabricated.
-5. The GUI is not built (no display); the CLI exposes all measurements.
-6. All benchmark numbers are from the synthetic harness on Linux CPU.
+8. The GUI is not built (no display); the CLI exposes all measurements.
+9. All benchmark numbers are from the synthetic harness on Linux CPU.
+
+Defects found and fixed during the quality audit (with exact before/after
+measurements) are listed in `docs/quality-audit.md`.
 
 ## Path to the Windows target
 

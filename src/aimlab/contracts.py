@@ -68,12 +68,18 @@ def _check_conf(name: str, value: float) -> None:
 
 @dataclass(frozen=True, slots=True)
 class Frame:
-    """A captured image with its monotonic capture timestamp."""
+    """A captured image with its monotonic capture timestamp.
+
+    ``dt`` is the nominal frame interval (seconds) when the source knows it
+    (synthetic/replay). It lets controllers use the simulated frame rate instead of
+    the machine-dependent generation time. ``None`` means "derive from timestamps".
+    """
 
     t_capture: float
     image: np.ndarray
     seq: int = 0
     source: str = "unknown"
+    dt: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.image, np.ndarray):
@@ -82,6 +88,8 @@ class Frame:
             raise ContractError(f"Frame.image must be 2D or 3D, got shape {self.image.shape}")
         if self.image.size == 0:
             raise ContractError("Frame.image is empty")
+        if self.dt is not None and self.dt <= 0.0:
+            raise ContractError(f"Frame.dt must be > 0 when set, got {self.dt!r}")
 
     @property
     def height(self) -> int:

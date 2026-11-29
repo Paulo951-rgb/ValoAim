@@ -28,6 +28,16 @@ def test_frame_rejects_non_array():
         Frame(t_capture=1.0, image="not an image")  # type: ignore[arg-type]
 
 
+def test_frame_optional_dt_must_be_positive():
+    img = np.zeros((10, 10, 3), dtype=np.uint8)
+    assert Frame(t_capture=1.0, image=img).dt is None
+    assert Frame(t_capture=1.0, image=img, dt=1.0 / 120.0).dt == pytest.approx(1.0 / 120.0)
+    with pytest.raises(ContractError):
+        Frame(t_capture=1.0, image=img, dt=0.0)
+    with pytest.raises(ContractError):
+        Frame(t_capture=1.0, image=img, dt=-0.1)
+
+
 def test_detection_center_and_xyxy():
     d = Detection(x=10, y=20, w=100, h=50, conf=0.9, temp_id=1, t_capture=0.0)
     assert d.cx == pytest.approx(60.0)

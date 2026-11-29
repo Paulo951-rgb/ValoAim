@@ -10,12 +10,24 @@ from pathlib import Path
 from aimlab.clock import wallclock_iso
 
 
-def configure_logging(level: str = "INFO") -> logging.Logger:
+def configure_logging(level: str = "INFO", file: str | Path | None = None) -> logging.Logger:
+    """Configure the ``aimlab`` logger; safe to call more than once."""
     logger = logging.getLogger("aimlab")
-    if not logger.handlers:
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if not any(h.name == "aimlab-stderr" for h in logger.handlers):
         handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        handler.name = "aimlab-stderr"
+        handler.setFormatter(formatter)
         logger.addHandler(handler)
+    if file:
+        path = Path(file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        name = f"aimlab-file:{path.resolve()}"
+        if not any(h.name == name for h in logger.handlers):
+            fh = logging.FileHandler(path, encoding="utf-8")
+            fh.name = name
+            fh.setFormatter(formatter)
+            logger.addHandler(fh)
     logger.setLevel(getattr(logging, level.upper(), logging.INFO))
     return logger
 

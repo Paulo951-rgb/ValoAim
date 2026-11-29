@@ -25,9 +25,18 @@ def git_sha() -> str:
         return "unknown"
 
 
+def git_dirty() -> bool:
+    """True when tracked files differ from HEAD (uncommitted changes)."""
+    try:
+        out = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, timeout=5)
+        return bool(out.stdout.strip())
+    except Exception:
+        return False
+
+
 def package_versions() -> dict[str, str]:
     versions = {"aimlab": __version__, "python": sys.version.split()[0]}
-    for name in ("numpy", "cv2", "pydantic", "scipy", "psutil", "PIL"):
+    for name in ("numpy", "cv2", "pydantic", "scipy", "psutil", "PIL", "yaml", "pytest", "onnxruntime"):
         try:
             mod = __import__(name)
             versions[name] = getattr(mod, "__version__", "unknown")
@@ -49,6 +58,7 @@ def collect_meta(cfg: AppConfig) -> dict[str, object]:
     return {
         "timestamp": wallclock_iso(),
         "git_sha": git_sha(),
+        "git_dirty": git_dirty(),
         "version": __version__,
         "config_hash": config_hash(cfg),
         "config": cfg.model_dump(mode="json"),

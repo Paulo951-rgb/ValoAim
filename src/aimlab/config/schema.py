@@ -36,7 +36,8 @@ class DetectionConfig(_Base):
     nms_iou: float = Field(0.5, ge=0.0, le=1.0, description="IoU threshold for non-maximum suppression.")
     model_path: str = Field("", description="ONNX model path (yolo_onnx backend).")
     input_size: int = Field(640, gt=0, description="Square model input size in pixels (yolo_onnx).")
-    class_names: list[str] = Field(default_factory=lambda: ["person"], description="Class names for the model.")
+    class_names: list[str] = Field(default_factory=lambda: ["person"], description="Class names for the model (metadata/validation).")
+    class_ids: list[int] = Field(default_factory=lambda: [0], description="Class ids kept by the YOLO backend. Empty = keep all.")
     # color_blob parameters (synthetic game): HSV range of the opponent colour.
     blob_hsv_low: list[int] = Field(default_factory=lambda: [0, 120, 90], description="Lower HSV bound (OpenCV H in 0..179).")
     blob_hsv_high: list[int] = Field(default_factory=lambda: [12, 255, 255], description="Upper HSV bound.")
@@ -47,7 +48,15 @@ class TrackingConfig(_Base):
     high_thresh: float = Field(0.5, ge=0.0, le=1.0, description="ByteTrack high score threshold (first association).")
     low_thresh: float = Field(0.1, ge=0.0, le=1.0, description="ByteTrack low score threshold (second association).")
     match_iou: float = Field(0.3, ge=0.0, le=1.0, description="Minimum IoU to associate a detection with a track.")
-    max_lost: int = Field(30, ge=0, description="Frames a track survives unmatched before removal.")
+    center_gate: float = Field(
+        0.5, ge=0.0, le=2.0,
+        description="Fallback association: max centre distance as a fraction of box size. 0 disables.",
+    )
+    max_lost: int = Field(30, ge=0, description="Frames a track survives unmatched before removal (used when max_lost_ms is null).")
+    max_lost_ms: float | None = Field(
+        1000.0, ge=0.0,
+        description="Wall-clock grace period for an unmatched track; null falls back to max_lost frames.",
+    )
     min_hits: int = Field(3, ge=1, description="Consecutive hits to confirm a tentative track.")
     # Constant-velocity Kalman tuning (process/measurement noise).
     kalman_std_weight_position: float = Field(1.0 / 20.0, gt=0, description="Kalman position std weight.")
@@ -60,6 +69,16 @@ class HeadConfig(_Base):
     min_conf: float = Field(0.3, ge=0.0, le=1.0, description="Reject head estimates below this confidence.")
     smoothing_alpha: float = Field(0.5, gt=0, le=1.0, description="EMA alpha for temporal head smoothing (1 = no smoothing).")
     smoothing_window: int = Field(5, ge=1, description="Median window for temporal head smoothing.")
+    shape_completion: bool = Field(
+        True, description="Restore a clipped box side from recent full-box history before placing the head."
+    )
+    shape_tolerance: float = Field(
+        0.15, ge=0.0, le=1.0, description="Relative shrink that triggers shape completion."
+    )
+    shape_history: int = Field(5, ge=3, description="Frames of full-box history used for shape completion.")
+    shape_conf_factor: float = Field(
+        0.9, gt=0.0, le=1.0, description="Confidence multiplier when the head comes from a completed box."
+    )
 
 
 class TargetConfig(_Base):
@@ -87,6 +106,10 @@ class MathConfig(_Base):
     )
     # Calibration: pixels -> degrees -> mouse counts. counts_per_degree <= 0 means uncalibrated.
     fov_h_deg: float = Field(103.0, gt=0, description="Horizontal field of view in degrees (game-specific).")
+    fov_v_deg: float | None = Field(
+        None, gt=0,
+        description="Vertical FOV in degrees. None = derive from fov_h and frame aspect (rectilinear).",
+    )
     counts_per_degree: float = Field(0.0, ge=0, description="Mouse counts per degree of rotation (calibrated). 0 = uncalibrated.")
 
 
@@ -101,14 +124,12 @@ class ControlConfig(_Base):
 
 class PerformanceConfig(_Base):
     analysis_fps: float = Field(120.0, gt=0, description="Target analysis (detect+track) rate.")
-    queue_size: int = Field(4, ge=1, description="Bounded queue depth; older frames are dropped.")
     metrics_window: int = Field(600, ge=10, description="Samples kept for percentile latencies.")
 
 
 class LoggingConfig(_Base):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field("INFO", description="Log level.")
-    file: str = Field("logs/aimlab.log", description="Log file path (empty = stderr only).")
-    json_lines: bool = Field(False, description="Emit JSON lines instead of human text.")
+    file: str = Field("", description="Optional log file path (empty = stderr only).")
 
 
 class AppConfig(_Base):

@@ -62,6 +62,7 @@ class ProcessResult:
     latency_detect_ms: float
     latency_math_ms: float
     latency_total_ms: float
+    dt: float = 0.0
 
 
 def center_crosshair(frame: Frame) -> tuple[float, float]:
@@ -108,12 +109,14 @@ class Pipeline:
         self.assist.reset()
         self._last_t = None
 
-    def _dt(self, t_capture: float) -> float:
-        if self._last_t is None:
+    def _dt(self, frame: Frame) -> float:
+        if frame.dt is not None:
+            dt = frame.dt
+        elif self._last_t is None:
             dt = 1.0 / self.cfg.performance.analysis_fps
         else:
-            dt = t_capture - self._last_t
-        self._last_t = t_capture
+            dt = frame.t_capture - self._last_t
+        self._last_t = frame.t_capture
         return max(1e-3, min(dt, 0.2))
 
     def process_frame(self, frame: Frame) -> ProcessResult:
@@ -142,7 +145,9 @@ class Pipeline:
         detections = self.detector.detect(frame)
         t_det1 = monotonic_now()
 
-        tracks = self.tracker.step(list(detections), frame.t_capture)
+        tracks = self.tracker.step(
+            list(detections), frame.t_capture, (frame.width, frame.height)
+        )
         tracks = [self.head.update(tr) for tr in tracks]
         self.head.prune({tr.track_id for tr in tracks})
 
@@ -154,17 +159,19 @@ class Pipeline:
 
         aim: AimResult | None = None
         command: AimCommand | None = None
+        dt_used = 0.0
         t_math0 = monotonic_now()
         if state == AssistState.ACTIVE and target.valid and target.head_x is not None and target.head_y is not None:
-            dt = self._dt(frame.t_capture)
+            dt_used = self._dt(frame)
             aim = self.engine.update(
                 crosshair_x=cx,
                 crosshair_y=cy,
                 head_x=target.head_x,
                 head_y=target.head_y,
                 frame_width=frame.width,
+                frame_height=frame.height,
                 t_capture=frame.t_capture,
-                dt=dt,
+                dt=dt_used,
                 stale=False,
             )
             if aim.counts is not None:
@@ -200,6 +207,7 @@ class Pipeline:
             latency_detect_ms=ld,
             latency_math_ms=lm,
             latency_total_ms=lt,
+            dt=dt_used,
         )
         self._last_result = res
         return res

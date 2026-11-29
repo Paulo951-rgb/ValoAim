@@ -13,6 +13,10 @@ def head_params_from_config(cfg: HeadConfig) -> HeadParams:
         min_conf=cfg.min_conf,
         smoothing_alpha=cfg.smoothing_alpha,
         smoothing_window=cfg.smoothing_window,
+        shape_completion=cfg.shape_completion,
+        shape_tolerance=cfg.shape_tolerance,
+        shape_history=cfg.shape_history,
+        shape_conf_factor=cfg.shape_conf_factor,
     )
 
 

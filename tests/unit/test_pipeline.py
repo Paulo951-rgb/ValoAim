@@ -1,10 +1,13 @@
+import numpy as np
+import pytest
+
 from aimlab.capture.synthetic import SyntheticSource
 from aimlab.config.schema import AppConfig
 from aimlab.contracts import AssistState, Frame
+from aimlab.evaluation import evaluate_scenario
 from aimlab.pipeline import build_pipeline
 from aimlab.sim.scenarios import build_scenario
 from aimlab.clock import monotonic_now
-import numpy as np
 
 
 def _cfg():
@@ -57,3 +60,21 @@ def test_metrics_snapshot_populated():
     assert snap.latency_detect_ms is not None
     assert snap.resources.ram_mb > 0.0
     assert snap.n_detections >= 0
+
+
+def test_pipeline_uses_nominal_frame_interval_for_control():
+    cfg = _cfg()
+    for fps in (60.0, 120.0):
+        sc = build_scenario("static")
+        source = SyntheticSource(sc.scene, fps=fps, on_frame=sc.on_frame)
+        pipe = build_pipeline(cfg)
+        results = pipe.run(source, max_frames=15)
+        active = [r for r in results if r.assist_state == AssistState.ACTIVE]
+        assert active
+        assert all(r.dt == pytest.approx(1.0 / fps) for r in active)
+
+
+def test_disappear_reports_target_lost():
+    rep = evaluate_scenario(_cfg(), build_scenario("disappear"))
+    assert rep.final_target_valid is False
+    assert rep.final_assist_state == "target_lost"

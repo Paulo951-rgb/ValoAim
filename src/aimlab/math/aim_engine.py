@@ -18,6 +18,7 @@ _MIN_DT = 1e-4
 @dataclass(frozen=True, slots=True)
 class AimParams:
     fov_h_deg: float = 103.0
+    fov_v_deg: float | None = None
     counts_per_degree: float = 0.0
 
 
@@ -43,11 +44,28 @@ def deg_per_px(fov_h_deg: float, frame_width: int) -> float:
     return fov_h_deg / float(frame_width)
 
 
-def pixels_to_counts(step_px: float, frame_width: int, fov_h_deg: float, counts_per_degree: float) -> float | None:
-    """Convert a pixel step to mouse counts. Returns None when uncalibrated."""
+def vertical_fov_deg(fov_h_deg: float, frame_width: int, frame_height: int) -> float:
+    """Derive vertical FOV from horizontal FOV and aspect ratio (rectilinear camera).
+
+    Using the horizontal deg/px for the vertical axis underestimates vertical motion
+    on a 16:9 frame by ~17.8% (the correct vertical scale is ~21.7% larger). Games that expose an independent vertical FOV can set
+    ``AimParams.fov_v_deg`` instead.
+    """
+    if frame_width <= 0 or frame_height <= 0:
+        raise ValueError("frame dimensions must be positive")
+    return math.degrees(2.0 * math.atan(math.tan(math.radians(fov_h_deg) / 2.0) * frame_height / frame_width))
+
+
+def pixels_to_counts_axis(step_px: float, deg_per_px_value: float, counts_per_degree: float) -> float | None:
+    """Convert a pixel step on one axis to mouse counts. None when uncalibrated."""
     if counts_per_degree <= 0.0:
         return None
-    return step_px * deg_per_px(fov_h_deg, frame_width) * counts_per_degree
+    return step_px * deg_per_px_value * counts_per_degree
+
+
+def pixels_to_counts(step_px: float, frame_width: int, fov_h_deg: float, counts_per_degree: float) -> float | None:
+    """Convert a horizontal pixel step to mouse counts. Returns None when uncalibrated."""
+    return pixels_to_counts_axis(step_px, deg_per_px(fov_h_deg, frame_width), counts_per_degree)
 
 
 class AimEngine:
@@ -66,8 +84,9 @@ class AimEngine:
         head_x: float,
         head_y: float,
         frame_width: int,
-        t_capture: float,
-        dt: float,
+        frame_height: int | None = None,
+        t_capture: float = 0.0,
+        dt: float = 0.0,
         stale: bool = False,
     ) -> AimResult:
         dx, dy, dist = compute_error(crosshair_x, crosshair_y, head_x, head_y)
@@ -80,8 +99,14 @@ class AimEngine:
         calibrated = self.params.counts_per_degree > 0.0
         counts: tuple[float, float] | None = None
         if calibrated:
-            cx = pixels_to_counts(step[0], frame_width, self.params.fov_h_deg, self.params.counts_per_degree)
-            cy = pixels_to_counts(step[1], frame_width, self.params.fov_h_deg, self.params.counts_per_degree)
+            deg_x = deg_per_px(self.params.fov_h_deg, frame_width)
+            if frame_height is not None and frame_height > 0:
+                fov_v = self.params.fov_v_deg or vertical_fov_deg(self.params.fov_h_deg, frame_width, frame_height)
+                deg_y = fov_v / float(frame_height)
+            else:
+                deg_y = deg_x
+            cx = pixels_to_counts_axis(step[0], deg_x, self.params.counts_per_degree)
+            cy = pixels_to_counts_axis(step[1], deg_y, self.params.counts_per_degree)
             counts = (cx or 0.0, cy or 0.0)
         corr = AimCorrection(dx=dx, dy=dy, dist=dist, t_capture=t_capture,
                              controller=self.controller.kind, stale=False)

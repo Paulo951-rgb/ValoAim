@@ -69,9 +69,10 @@ class ReplaySource(FrameSource):
             img = cv2.imread(str(self._images[self._idx]))
             if img is None:
                 raise CaptureUnavailableError(f"Cannot read {self._images[self._idx]}")
-            self._idx += 1
         seq = self._idx
-        return Frame(t_capture=monotonic_now(), image=img, seq=seq, source="replay")
+        self._idx += 1
+        dt = 1.0 / self.info.fps if self.info.fps > 0 else None
+        return Frame(t_capture=monotonic_now(), image=img, seq=seq, source="replay", dt=dt)
 
     def close(self) -> None:
         if self._cap is not None:
