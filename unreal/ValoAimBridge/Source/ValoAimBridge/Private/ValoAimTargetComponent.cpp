@@ -11,12 +11,12 @@ UValoAimTargetComponent::UValoAimTargetComponent()
     PrimaryComponentTick.bCanEverTick = false;
 }
 
-FVector UValoAimTargetComponent::ResolveHeadLocation() const
+bool UValoAimTargetComponent::ResolveHeadLocation(FVector& OutHead) const
 {
     const AActor* Owner = GetOwner();
     if (!Owner)
     {
-        return FVector::ZeroVector;
+        return false;
     }
     if (!HeadSocketName.IsNone())
     {
@@ -24,14 +24,16 @@ FVector UValoAimTargetComponent::ResolveHeadLocation() const
         {
             if (Mesh->DoesSocketExist(HeadSocketName))
             {
-                return Mesh->GetSocketLocation(HeadSocketName);
+                OutHead = Mesh->GetSocketLocation(HeadSocketName);
+                return true;
             }
         }
     }
     FVector Origin;
     FVector Extent;
     Owner->GetActorBounds(false, Origin, Extent);
-    return FVector(Origin.X, Origin.Y, Origin.Z + Extent.Z + HeadHeightOffset);
+    OutHead = FVector(Origin.X, Origin.Y, Origin.Z + Extent.Z + HeadHeightOffset);
+    return false;
 }
 
 bool UValoAimTargetComponent::IsVisibleFrom(APlayerController* Viewer, const FVector& WorldHead) const
@@ -55,16 +57,27 @@ bool UValoAimTargetComponent::IsVisibleFrom(APlayerController* Viewer, const FVe
 bool UValoAimTargetComponent::BuildTargetData(APlayerController* Viewer, FValoAimTargetData& OutData) const
 {
     const AActor* Owner = GetOwner();
-    if (!Owner || !Viewer || !bAlive)
+    if (!Owner || !Viewer || !bAlive || ActorId == INDEX_NONE)
     {
         return false;
     }
     FVector Origin;
     FVector Extent;
     Owner->GetActorBounds(false, Origin, Extent);
-    const FVector HeadWorld = ResolveHeadLocation();
+    FVector HeadWorld;
+    const bool bHeadFromSocket = ResolveHeadLocation(HeadWorld);
     FVector2D HeadScreen;
     if (!UGameplayStatics::ProjectWorldToScreen(Viewer, HeadWorld, HeadScreen, true))
+    {
+        return false;
+    }
+    int32 ViewportWidth = 0;
+    int32 ViewportHeight = 0;
+    Viewer->GetViewportSize(ViewportWidth, ViewportHeight);
+    if (ViewportWidth <= 0 || ViewportHeight <= 0 ||
+        HeadScreen.X < 0.0 || HeadScreen.Y < 0.0 ||
+        HeadScreen.X >= static_cast<float>(ViewportWidth) ||
+        HeadScreen.Y >= static_cast<float>(ViewportHeight))
     {
         return false;
     }
@@ -103,12 +116,15 @@ bool UValoAimTargetComponent::BuildTargetData(APlayerController* Viewer, FValoAi
     OutData.ScreenBoxOrigin = Min;
     OutData.ScreenBoxSize = Max - Min;
     OutData.HeadScreen = HeadScreen;
-    OutData.HeadConfidence = OutData.bVisible ? 1.0f : 0.0f;
+    OutData.HeadConfidence = OutData.bVisible ? (bHeadFromSocket ? 1.0f : 0.5f) : 0.0f;
+    OutData.bHeadAuthoritative = bHeadFromSocket;
     OutData.WorldHead = HeadWorld;
     OutData.WorldFeet = FVector(Origin.X, Origin.Y, Origin.Z - Extent.Z);
+    OutData.bHasDistance = false;
     if (const APlayerCameraManager* Camera = Viewer->PlayerCameraManager)
     {
         OutData.DistanceMeters = FVector::Dist(Camera->GetCameraLocation(), HeadWorld) / 100.0f;
+        OutData.bHasDistance = true;
     }
     return true;
 }

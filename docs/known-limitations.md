@@ -10,9 +10,10 @@ environnement réel n'est pas déclarée opérationnelle.
   branché sur votre `IValoAimTargetProvider` / `IValoAimWeaponUser`, puis validé
   dans votre jeu. Le simulateur Python ne prouve que le protocole.
 - Le plugin ne peut pas forcer l'adresse d'écoute du module HTTP Unreal :
-  configurez `HttpServer.Listeners` sur `127.0.0.1:<port>` dans le projet, sinon
-  le serveur peut écouter plus largement. Le client Python refuse par défaut un
-  endpoint non local.
+  configurez `[HTTPServer.Listeners] DefaultBindAddress=127.0.0.1` (et
+  éventuellement `ListenerOverrides=(Port=7777,BindAddress=127.0.0.1)`) dans le
+  projet, sinon le serveur peut écouter plus largement. Le client Python refuse
+  par défaut un endpoint non local.
 - Aucun test contre un vrai jeu, un vrai camp d'entraînement ou de vrais bots.
 - Aucun backend de capture Windows validé ici (WGC/DXGI non exécutés).
 - Capture d'une zone (crop) : le merge des acteurs natifs est désactivé car
@@ -21,11 +22,28 @@ environnement réel n'est pas déclarée opérationnelle.
   en supposant que le client de fenêtre correspond au viewport du jeu.
 - Le tir automatique n'a été validé que contre le simulateur et les tests
   unitaires, jamais contre le système d'arme réel du jeu.
+- Le plugin exige `IsTrainingRangeActive` **et** `IsTrainingRangeAuthorized`,
+  un acteur `bIsBot`, une tête fiable et un joueur vivant. Ces gardes sont
+  vérifiées par des tests statiques de source, pas par une exécution Unreal.
+- Les commandes `aim`/`fire` portent `command_seq`, `timestamp` et `ttl_ms` ;
+  le plugin refuse doublons, ordre inversé et commandes expirées. La validation
+  bout en bout de cette enveloppe dans le jeu reste à faire.
+- `head_authoritative` est `false` pour une projection anatomique ; le plugin
+  abaisse alors la confiance à 0,5. Ne traitez pas cette valeur comme une tête
+  native.
+- Le plugin envoie `distance_m: null` lorsque la caméra ne permet pas de mesurer
+  la distance. ValoAim refuse alors l'assistance et le tir pour cette cible au
+  lieu de supposer une distance nulle.
+- Le timeout du handler HTTP Unreal attend la fin du travail déjà lancé sur le
+  game thread pour ne jamais appliquer une commande en retard. Un game thread
+  bloqué peut donc retarder la réponse HTTP ; ce n'est pas un timeout masqué.
 
 ## Modèle de détection
 
 - 8 classes seulement : `iso, jett, neon, phoenix, raze, reyna, waylay, yoru`.
   Les autres agents sont `unknown` ; aucune identité n'est inventée.
+- Si un modèle n'expose pas ses noms de classes, ValoAim affiche `class_0`,
+  `class_1`, etc. Il ne suppose jamais que huit classes sont les huit duellistes.
 - Dataset majoritairement Ascent, personnages proches et visibles. Pas de
   validation multi-cartes, multi-distances, multi-résolutions, ni occlusion.
 - Le modèle ne fournit **aucune tête**. Les têtes `anatomical` sont une

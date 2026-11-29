@@ -17,6 +17,7 @@ from typing import Callable
 from valoaim.assist.controller import AssistConfig, AssistController
 from valoaim.capture.base import FrameSource, LatestSlot
 from valoaim.capture.factory import build_source, describe_capture_support, resolve_source_kind
+from valoaim.coordinates import ViewportTransform
 from valoaim.contracts import (
     AssistStatus,
     ConnectionState,
@@ -88,6 +89,7 @@ class ApplicationController:
 
         self._slot = LatestSlot()
         self._stop = threading.Event()
+        self._capture_finished = threading.Event()
         self._lock = threading.RLock()
         self._capture_thread: threading.Thread | None = None
         self._process_thread: threading.Thread | None = None
@@ -134,6 +136,7 @@ class ApplicationController:
             self.fire.config = self._fire_config()
             if self.engine is not None:
                 self.engine.set_confidence(settings.confidence_threshold)
+            self.head.config = replace(self.head.config, allow_anatomical=bool(settings.allow_anatomical_head))
         if save:
             self.store.save(settings)
 
@@ -158,9 +161,14 @@ class ApplicationController:
             capture_ok, capture_detail = False, "video source selected but no path configured"
         elif kind == "screen" and not capture["screen_available"]:
             capture_ok, capture_detail = False, str(capture["note"])
+        elif kind == "screen" and self.settings.window_title and not capture["wgc_available"]:
+            capture_ok, capture_detail = False, "windows-capture is not installed"
+        elif kind == "screen" and not self.settings.window_title and not capture["dxcam_available"]:
+            capture_ok, capture_detail = False, "dxcam is not installed"
         else:
             capture_ok, capture_detail = True, f"{kind} — {capture['note']}"
         checks.append({"name": "Capture", "ok": capture_ok, "detail": capture_detail})
+        engine = None
         try:
             engine = build_engine(
                 self.settings,
@@ -171,7 +179,6 @@ class ApplicationController:
                 ),
             )
             info = engine.load()
-            engine.close()
             checks.append({
                 "name": "Model",
                 "ok": True,
@@ -181,6 +188,13 @@ class ApplicationController:
             checks.append({"name": "Model", "ok": False, "detail": str(exc)})
         except Exception as exc:
             checks.append({"name": "Model", "ok": False, "detail": f"{type(exc).__name__}: {exc}"})
+        finally:
+            if engine is not None:
+                try:
+                    engine.close()
+                except Exception:
+                    pass
+        client = None
         try:
             client = self._make_game_client()
             if client is None:
@@ -192,9 +206,11 @@ class ApplicationController:
                     "ok": True,
                     "detail": f"{hello.game_name or 'game'} · {hello.game_version} · session {hello.session_id[:8]}",
                 })
-                client.close()
         except Exception as exc:
             checks.append({"name": "Game", "ok": False, "detail": f"{type(exc).__name__}: {exc}"})
+        finally:
+            if client is not None:
+                client.close()
         checks.append({
             "name": "Interface",
             "ok": True,
@@ -204,18 +220,27 @@ class ApplicationController:
 
     # --- lifecycle -------------------------------------------------------
     def start(self) -> bool:
+        if self.state is RunState.ERROR:
+            self.stop()
         with self._lock:
-            if self.state in (RunState.RUNNING, RunState.STARTING):
+            if self.state in (RunState.RUNNING, RunState.STARTING, RunState.STOPPING):
                 return False
             self.state = RunState.STARTING
             self.last_error = ""
             self.errors.clear()
             self._stop.clear()
+            self._capture_finished.clear()
             self._frames = 0
             self._last_frame_t = None
             self._game_state = None
             self._game_error = ""
             self._target = None
+            self._last_assist = None
+            self._last_fire = None
+            self._last_result = None
+            self.model_info = None
+            self.source_info = None
+            self.latest_preview = None
             self.metrics.reset()
             self.tracker.reset()
             self.head.reset()
@@ -232,30 +257,78 @@ class ApplicationController:
                 ),
             )
             self.model_info = engine.load()
-            self.engine = engine
         except Exception as exc:
             self._fail(f"model: {type(exc).__name__}: {exc}")
             return False
+        if self._start_aborted():
+            engine.close()
+            return False
         try:
-            self.source = build_source(self.settings, scenario=self.scenario, max_frames=self.max_frames)
+            source = build_source(self.settings, scenario=self.scenario, max_frames=self.max_frames)
         except Exception as exc:
             self._fail(f"capture: {type(exc).__name__}: {exc}")
-            self.engine.close()
-            self.engine = None
+            engine.close()
             return False
-        self.game = self._make_game_client()
-        if self.game is not None:
-            self._game_thread = threading.Thread(target=self._game_loop, daemon=True, name="valoaim-game")
-            self._game_thread.start()
-        self._slot = LatestSlot()
-        self._capture_thread = threading.Thread(target=self._capture_loop, daemon=True, name="valoaim-capture")
-        self._process_thread = threading.Thread(target=self._process_loop, daemon=True, name="valoaim-process")
-        self._capture_thread.start()
-        self._process_thread.start()
+        if self._start_aborted():
+            source.close()
+            engine.close()
+            return False
+        try:
+            game = self._make_game_client()
+        except Exception as exc:
+            self._fail(f"game: {type(exc).__name__}: {exc}")
+            source.close()
+            engine.close()
+            return False
+        if self._start_aborted():
+            if game is not None:
+                game.close()
+            source.close()
+            engine.close()
+            return False
         with self._lock:
-            self.state = RunState.RUNNING
+            self.engine = engine
+            self.source = source
+            self.game = game
+            if self._start_aborted_locked():
+                self.engine = self.source = self.game = None
+                aborted = True
+            else:
+                # Start the workers while holding the lifecycle lock so a
+                # concurrent stop() cannot close resources mid-start.
+                self._slot = LatestSlot()
+                if game is not None:
+                    self._game_thread = threading.Thread(
+                        target=self._game_loop, daemon=True, name="valoaim-game"
+                    )
+                    self._game_thread.start()
+                self._capture_thread = threading.Thread(
+                    target=self._capture_loop, daemon=True, name="valoaim-capture"
+                )
+                self._process_thread = threading.Thread(
+                    target=self._process_loop, daemon=True, name="valoaim-process"
+                )
+                self._capture_thread.start()
+                self._process_thread.start()
+                self.state = RunState.RUNNING
+                aborted = False
+        if aborted:
+            for resource in (game, source, engine):
+                if resource is not None:
+                    try:
+                        resource.close()
+                    except Exception:
+                        pass
+            return False
         self._publish()
         return True
+
+    def _start_aborted_locked(self) -> bool:
+        return self._stop.is_set() or self.state is not RunState.STARTING
+
+    def _start_aborted(self) -> bool:
+        with self._lock:
+            return self._start_aborted_locked()
 
     def stop(self) -> None:
         with self._lock:
@@ -287,6 +360,7 @@ class ApplicationController:
             self._game_state = None
             self.connection = ConnectionState.DISCONNECTED
             self.state = RunState.IDLE
+            self._target = None
             self._last_assist = None
             self._last_fire = None
         self._publish()
@@ -312,7 +386,6 @@ class ApplicationController:
     # --- workers ---------------------------------------------------------
     def _capture_loop(self) -> None:
         assert self.source is not None
-        period = 1.0 / max(1, self.settings.analysis_fps)
         next_t = time.perf_counter()
         try:
             info = self.source.open()
@@ -325,6 +398,7 @@ class ApplicationController:
                         continue
                     break
                 self._slot.put(frame)
+                period = 1.0 / max(1, self.settings.analysis_fps)
                 next_t += period
                 sleep_s = next_t - time.perf_counter()
                 if sleep_s > 0:
@@ -334,8 +408,16 @@ class ApplicationController:
         except Exception as exc:
             self._record_error(f"capture: {type(exc).__name__}: {exc}")
             self._stop.set()
+            with self._lock:
+                self.state = RunState.ERROR
+            self._publish()
         finally:
+            self._capture_finished.set()
             self._slot.close()
+
+    @property
+    def capture_finished(self) -> bool:
+        return self._capture_finished.is_set()
 
     def _process_loop(self) -> None:
         while not self._stop.is_set():
@@ -350,9 +432,10 @@ class ApplicationController:
                 self._process_frame(frame)
             except Exception as exc:
                 self._record_error(f"processing: {type(exc).__name__}: {exc}")
-                self.metrics.errors += 1
                 if isinstance(exc, (GameUnavailableError, GameRefusedError)):
                     self.connection = ConnectionState.ERROR
+                with self._lock:
+                    self._game_state = None
         self._slot.close()
 
     def _game_loop(self) -> None:
@@ -387,13 +470,26 @@ class ApplicationController:
     # --- processing ------------------------------------------------------
     def _process_frame(self, frame: Frame) -> None:
         assert self.engine is not None
+        if self._stop.is_set():
+            return
         t_start = time.perf_counter()
         if (t_start - frame.t_capture) * 1000.0 > self.settings.stale_ms:
             self.metrics.dropped_stale += 1
             self.metrics.dropped_queue = self._slot.dropped
+            with self._lock:
+                self._target = None
+                self._last_assist = None
+                self._last_fire = None
+            self._publish()
             return
         with self._lock:
             game_state = self._game_state
+        if game_state is not None and (self.game is None or not self.game.connected):
+            # Never let a frame that started before a disconnect keep acting on
+            # the previous native target.
+            game_state = None
+            with self._lock:
+                self._game_state = None
         t_det0 = time.perf_counter()
         detections: list[Detection] = self.engine.detect(frame)
         t_det1 = time.perf_counter()
@@ -405,9 +501,16 @@ class ApplicationController:
         self.head.prune({track.track_id for track in tracks})
         t_track1 = time.perf_counter()
 
-        crosshair = (
-            game_state.camera.crosshair if game_state is not None else Point(frame.width / 2.0, frame.height / 2.0)
-        )
+        if game_state is not None and not self.settings.capture_region:
+            transform = ViewportTransform(
+                viewport_width=game_state.camera.width,
+                viewport_height=game_state.camera.height,
+                frame_width=frame.width,
+                frame_height=frame.height,
+            )
+            crosshair = transform.viewport_to_frame(game_state.camera.crosshair)
+        else:
+            crosshair = Point(frame.width / 2.0, frame.height / 2.0)
         self.evaluator.config = replace(
             self.evaluator.config,
             require_enemy=bool(game_state and game_state.training.active),
@@ -428,6 +531,7 @@ class ApplicationController:
             t_capture=frame.t_capture,
             dt=max(1e-3, min(0.25, dt)),
             enabled=self.settings.assist_enabled,
+            frame_size=frame.size,
         )
         if assist_decision.active and assist_decision.request is not None and self.game is not None:
             try:
@@ -452,11 +556,15 @@ class ApplicationController:
                 if ack.fired:
                     self.metrics.shots_fired += 1
                     self.fire.mark_fired(frame.t_capture)
+                else:
+                    self.fire.mark_attempt(frame.t_capture)
             except GameUnavailableError as exc:
                 self._record_error(f"fire: {exc}")
                 self.connection = ConnectionState.ERROR
+                self.fire.mark_attempt(frame.t_capture)
             except Exception as exc:
                 self._record_error(f"fire refused: {exc}")
+                self.fire.mark_attempt(frame.t_capture)
 
         t_end = time.perf_counter()
         detect_ms = (t_det1 - t_det0) * 1000.0

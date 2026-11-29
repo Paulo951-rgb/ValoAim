@@ -1,21 +1,31 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from valoaim.app.controller import ApplicationController
-from valoaim.contracts import RunState, ConnectionState
+from valoaim.contracts import RunState, ConnectionState, SourceInfo
+from valoaim.errors import CaptureError
 from valoaim.game import SimulatedActor, SimulatedGame, SimulatorServer
 from valoaim.settings import Settings, SettingsStore
+
+
+@pytest.fixture(autouse=True)
+def _isolate_model_search(tmp_path, monkeypatch):
+    import valoaim.detection.factory as factory
+
+    monkeypatch.setattr(factory, "model_search_dirs", lambda extra=None: [tmp_path])
 
 
 def settings(tmp_path: Path, **kwargs) -> Settings:
     base = dict(
         capture_source="synthetic",
-        model_path=str(tmp_path / "missing.onnx"),
+        model_path="",
         analysis_fps=120,
         game_endpoint="",
         assist_enabled=False,
@@ -55,11 +65,53 @@ def test_synthetic_pipeline_runs_and_stops(tmp_path):
 
 def test_missing_model_without_fallback_fails_explicitly(tmp_path):
     controller = ApplicationController(
-        settings(tmp_path), max_frames=10, allow_synthetic_fallback=False
+        settings(tmp_path, model_path=str(tmp_path / "missing.onnx")),
+        max_frames=10,
+        allow_synthetic_fallback=False,
     )
     assert not controller.start()
     assert controller.state is RunState.ERROR
     assert "model" in controller.last_error.lower()
+    controller.stop()
+
+
+def test_capture_runtime_error_sets_error(tmp_path, monkeypatch):
+    import valoaim.app.controller as controller_module
+
+    class FailingSource:
+        info = SourceInfo("failing", 640, 360, 60.0, True, "test")
+
+        def open(self):
+            return self.info
+
+        def read(self):
+            raise CaptureError("simulated capture failure")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(controller_module, "build_source", lambda *args, **kwargs: FailingSource())
+    controller = ApplicationController(settings(tmp_path), allow_synthetic_fallback=True)
+    try:
+        assert controller.start()
+        assert wait_until(lambda: controller.state is RunState.ERROR)
+        assert "capture" in controller.last_error.lower()
+    finally:
+        controller.stop()
+
+
+def test_invalid_game_client_fails_start_cleanly(tmp_path, monkeypatch):
+    from valoaim.errors import GameProtocolError
+
+    controller = ApplicationController(settings(tmp_path), max_frames=10)
+    monkeypatch.setattr(
+        controller,
+        "_make_game_client",
+        lambda: (_ for _ in ()).throw(GameProtocolError("bad endpoint")),
+    )
+    assert not controller.start()
+    assert controller.state is RunState.ERROR
+    assert "game" in controller.last_error.lower()
     controller.stop()
 
 
@@ -157,3 +209,36 @@ def test_export_stats(tmp_path):
     assert controller.export_stats(target) == target
     payload = json.loads(target.read_text())
     assert payload["session"]["frames"] >= 5
+
+
+def test_stop_during_start_does_not_leave_running(tmp_path, monkeypatch):
+    import valoaim.app.controller as controller_module
+
+    started = threading.Event()
+    release = threading.Event()
+
+    class SlowEngine:
+        def load(self):
+            started.set()
+            release.wait(2.0)
+            return SimpleNamespace(
+                path="slow", backend="cpu", device="cpu", class_names=("yoru",)
+            )
+
+        def close(self):
+            return None
+
+        def set_confidence(self, value):
+            return None
+
+    monkeypatch.setattr(controller_module, "build_engine", lambda *a, **k: SlowEngine())
+    controller = ApplicationController(settings(tmp_path), max_frames=10)
+    thread = threading.Thread(target=controller.start, daemon=True)
+    thread.start()
+    assert started.wait(2.0)
+    controller.stop()
+    release.set()
+    thread.join(timeout=2.0)
+    assert not thread.is_alive()
+    assert controller.state is RunState.IDLE
+    assert not controller.running

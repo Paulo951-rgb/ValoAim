@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import csv
 import json
+import threading
 import time
-from dataclasses import asdict
 from collections import deque
+from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -122,6 +124,7 @@ class ResourceSampler:
 class MetricsCollector:
     def __init__(self, window: int = 600) -> None:
         self.started_at = time.perf_counter()
+        self.started_at_utc = datetime.now(timezone.utc).isoformat()
         self.capture_latency = LatencyWindow(window)
         self.detect_latency = LatencyWindow(window)
         self.track_latency = LatencyWindow(window)
@@ -141,9 +144,15 @@ class MetricsCollector:
         self.errors = 0
         self.last_frame_age_ms = 0.0
         self.last_detections = 0
+        self._lock = threading.RLock()
 
     def reset(self) -> None:
+        with self._lock:
+            self._reset_locked()
+
+    def _reset_locked(self) -> None:
         self.started_at = time.perf_counter()
+        self.started_at_utc = datetime.now(timezone.utc).isoformat()
         for window in (self.capture_latency, self.detect_latency, self.track_latency, self.total_latency):
             window.reset()
         for counter in (self.capture_rate, self.detect_rate, self.track_rate):
@@ -166,22 +175,28 @@ class MetricsCollector:
         t_now: float | None = None,
     ) -> None:
         now = time.perf_counter() if t_now is None else float(t_now)
-        self.capture_latency.add((now - t_capture) * 1000.0)
-        self.detect_latency.add(detect_ms)
-        self.track_latency.add(track_ms)
-        self.total_latency.add(total_ms)
-        self.capture_rate.tick(t_capture)
-        self.detect_rate.tick(now)
-        self.track_rate.tick(now)
-        self.frames += 1
-        self.detections += int(n_detections)
-        self.last_detections = int(n_detections)
-        self.tracks = int(n_tracks)
-        self.last_frame_age_ms = (now - t_capture) * 1000.0
+        with self._lock:
+            self.capture_latency.add((now - t_capture) * 1000.0)
+            self.detect_latency.add(detect_ms)
+            self.track_latency.add(track_ms)
+            self.total_latency.add(total_ms)
+            self.capture_rate.tick(t_capture)
+            self.detect_rate.tick(now)
+            self.track_rate.tick(now)
+            self.frames += 1
+            self.detections += int(n_detections)
+            self.last_detections = int(n_detections)
+            self.tracks = int(n_tracks)
+            self.last_frame_age_ms = (now - t_capture) * 1000.0
 
     def session_stats(self) -> SessionStats:
+        with self._lock:
+            return self._session_stats_locked()
+
+    def _session_stats_locked(self) -> SessionStats:
         return SessionStats(
             started_at=self.started_at,
+            started_at_utc=self.started_at_utc,
             duration_s=time.perf_counter() - self.started_at,
             frames=self.frames,
             detections=self.detections,
@@ -195,6 +210,40 @@ class MetricsCollector:
         )
 
     def snapshot(
+        self,
+        *,
+        run_state: RunState,
+        connection: ConnectionState,
+        target: TargetState | None,
+        assist_status: AssistStatus,
+        fire_status: FireStatus,
+        model: ModelInfo | None,
+        source: SourceInfo | None,
+        last_error: str = "",
+        head_method=None,
+        native_actors: int = 0,
+        training_active: bool = False,
+        training_authorized: bool = False,
+        game_name: str = "",
+    ) -> MetricsSnapshot:
+        with self._lock:
+            return self._snapshot_locked(
+                run_state=run_state,
+                connection=connection,
+                target=target,
+                assist_status=assist_status,
+                fire_status=fire_status,
+                model=model,
+                source=source,
+                last_error=last_error,
+                head_method=head_method,
+                native_actors=native_actors,
+                training_active=training_active,
+                training_authorized=training_authorized,
+                game_name=game_name,
+            )
+
+    def _snapshot_locked(
         self,
         *,
         run_state: RunState,
@@ -229,7 +278,7 @@ class MetricsCollector:
             fire_status=fire_status,
             model=model,
             resources=self.resources.sample(),
-            session=self.session_stats(),
+            session=self._session_stats_locked(),
             source=source,
             frame_age_ms=self.last_frame_age_ms,
             last_error=last_error,
@@ -243,32 +292,35 @@ class MetricsCollector:
     def export_json(self, path: str | Path) -> Path:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "session": self.session_stats().to_dict(),
-            "latency_ms": {
-                name: (asdict(stats) if (stats := window.stats()) is not None else None)
-                for name, window in (
-                    ("capture", self.capture_latency),
-                    ("detect", self.detect_latency),
-                    ("track", self.track_latency),
-                    ("total", self.total_latency),
-                )
-            },
-            "fps": {
-                "capture": self.capture_rate.rate(),
-                "detect": self.detect_rate.rate(),
-                "track": self.track_rate.rate(),
-            },
-            "resources": asdict(self.resources.sample()),
-        }
+        with self._lock:
+            payload = {
+                "session": self._session_stats_locked().to_dict(),
+                "latency_ms": {
+                    name: (asdict(stats) if (stats := window.stats()) is not None else None)
+                    for name, window in (
+                        ("capture", self.capture_latency),
+                        ("detect", self.detect_latency),
+                        ("track", self.track_latency),
+                        ("total", self.total_latency),
+                    )
+                },
+                "fps": {
+                    "capture": self.capture_rate.rate(),
+                    "detect": self.detect_rate.rate(),
+                    "track": self.track_rate.rate(),
+                },
+                "resources": asdict(self.resources.sample()),
+            }
         target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return target
 
     def export_csv(self, path: str | Path) -> Path:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            stats = self._session_stats_locked()
         with target.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=list(self.session_stats().to_dict()))
+            writer = csv.DictWriter(handle, fieldnames=list(stats.to_dict()))
             writer.writeheader()
-            writer.writerow(self.session_stats().to_dict())
+            writer.writerow(stats.to_dict())
         return target

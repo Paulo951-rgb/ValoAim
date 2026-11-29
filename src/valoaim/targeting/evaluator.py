@@ -47,8 +47,12 @@ class TargetEvaluator:
             return "not_visible"
         if track.is_enemy is False:
             return "ally"
+        if track.is_bot is False:
+            return "not_bot"
         if self.config.require_enemy and track.is_enemy is not True:
             return "team_unknown"
+        if track.native_actor_id is not None and track.distance_m is None:
+            return "distance_unknown"
         if track.distance_m is not None and track.distance_m > self.config.max_distance_m:
             return "too_far"
         if distance > self.config.activation_radius_px:
@@ -112,4 +116,6 @@ class TargetEvaluator:
             reason=reason,
             class_name=track.class_name,
             native_actor_id=track.native_actor_id,
+            is_bot=track.is_bot,
+            visible=track.visible,
         )

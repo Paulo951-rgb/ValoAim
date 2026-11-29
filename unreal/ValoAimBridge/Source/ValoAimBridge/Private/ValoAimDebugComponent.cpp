@@ -2,6 +2,7 @@
 
 #include "DrawDebugHelpers.h"
 #include "GameFramework/PlayerController.h"
+#include "ValoAimProviderLookup.h"
 #include "ValoAimTargetProvider.h"
 
 UValoAimDebugComponent::UValoAimDebugComponent()
@@ -17,15 +18,14 @@ void UValoAimDebugComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     {
         return;
     }
-    APlayerController* Controller = Cast<APlayerController>(GetOwner());
     UWorld* World = GetWorld();
-    if (!Controller || !World || !Controller->GetClass()->ImplementsInterface(UValoAimTargetProvider::StaticClass()))
+    UObject* Provider = FindValoAimProvider(World);
+    if (!World || !Provider)
     {
         return;
     }
     TArray<FValoAimTargetData> Targets;
-    IValoAimTargetProvider::Execute_GetValoAimTargets(Controller, Targets);
-    const FColor Color = FColor::Green;
+    IValoAimTargetProvider::Execute_GetValoAimTargets(Provider, Targets);
     for (const FValoAimTargetData& Target : Targets)
     {
         if (!Target.bAlive)

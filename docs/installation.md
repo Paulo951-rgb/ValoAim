@@ -22,7 +22,7 @@ pip install -e ".[gui,onnx]"
 Extras :
 
 - `gui` : PySide6.
-- `onnx` : ONNX Runtime (recommandé).
+- `onnx` : ONNX Runtime et l’outil d’export ONNX (recommandé).
 - `ultralytics` n'est pas installé par défaut ; il faut `pip install ultralytics torch`
   pour charger directement un `.pt`.
 - `windows` : capture WGC/DXGI + PySide6 + ONNX Runtime.

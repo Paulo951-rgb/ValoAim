@@ -2,16 +2,20 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, rebuild/v2]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: test (${{ matrix.os }}, py${{ matrix.python }})
+  v2-tests:
+    name: v2 tests (${{ matrix.os }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -33,15 +37,66 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,gui,onnx]"
-      - name: Test
+      - name: Compile v2 package
+        run: python -m compileall -q src/valoaim
+      - name: Test v2
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -q
+        run: python -m pytest tests/valoaim -q
 
-  benchmark:
-    name: benchmark (ubuntu, py3.13)
+  legacy-tests:
+    name: legacy regression (ubuntu, py3.13)
     runs-on: ubuntu-latest
-    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install Linux Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 libxcb-cursor0
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,gui,onnx]"
+      - name: Test legacy package
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest tests --ignore=tests/valoaim -q
+
+  smoke:
+    name: pipeline smoke (ubuntu, py3.13)
+    runs-on: ubuntu-latest
+    needs: v2-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install Linux Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 libxcb-cursor0
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,gui,onnx]"
+      - name: Self-check (game bridge expected to be absent)
+        run: python -m valoaim check
+      - name: Synthetic pipeline
+        run: python -m valoaim run --source synthetic --frames 30 --seconds 20
+      - name: Desktop interface smoke
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m valoaim.gui --help
+
+  package:
+    name: python package (ubuntu, py3.13)
+    runs-on: ubuntu-latest
+    needs: v2-tests
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -49,41 +104,89 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 libxcb-cursor0
+          python -m pip install --upgrade pip
+          python -m pip install build
+      - run: python -m build
+      - name: Install built wheel
+        run: |
+          python -m pip install --force-reinstall dist/*.whl
+          python -c "import valoaim; print(valoaim.__version__)"
+          python -m valoaim --version
+
+  benchmark:
+    name: inference benchmark (ubuntu, optional model)
+    runs-on: ubuntu-latest
+    needs: v2-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
       - run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,gui,onnx]"
-      - run: python -m aimlab.cli benchmark --out artifacts/benchmarks
+          python -m pip install -e ".[onnx]"
+      - name: Benchmark real model on synthetic frames
+        run: |
+          mkdir -p artifacts/benchmarks
+          if [ ! -f models/best.onnx ]; then
+            echo "::notice title=Benchmark skipped::models/best.onnx is not present; no accuracy or latency claim is made."
+            exit 0
+          fi
+          python - <<'PY'
+          import cv2
+          import numpy as np
+          writer = cv2.VideoWriter(
+              "artifacts/ci-input.mp4",
+              cv2.VideoWriter_fourcc(*"mp4v"),
+              30.0,
+              (1920, 1080),
+          )
+          rng = np.random.default_rng(7)
+          for index in range(30):
+              frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+              frame[:] = (20, 25, 30)
+              cv2.rectangle(frame, (900, 400), (1020, 700), (80, 120, 200), -1)
+              cv2.putText(frame, str(index), (40, 80), cv2.FONT_HERSHEY_SIMPLEX, 2, (255, 255, 255), 3)
+              writer.write(frame)
+          writer.release()
+          PY
+          python -m valoaim benchmark \
+            --input artifacts/ci-input.mp4 \
+            --model models/best.onnx \
+            --max-frames 30 \
+            --out artifacts/benchmarks/ci-inference.json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: benchmarks-${{ github.sha }}
+          name: inference-benchmark-${{ github.sha }}
           path: artifacts/benchmarks/
+          if-no-files-found: warn
 
   windows-package:
     name: windows package (pyinstaller)
     runs-on: windows-latest
-    needs: test
+    needs: v2-tests
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           cache: pip
-      - run: |
+      - name: Install
+        run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[gui,windows,dev]"
           python -m pip install "pyinstaller>=6.6"
-      - run: python -m PyInstaller --noconfirm --clean packaging/aimlab.spec
-      - name: Bundle default config
+      - name: Build ValoAim onedir
+        run: python -m PyInstaller --noconfirm --clean packaging/valoaim.spec
+      - name: Verify executable and help
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist\AimLab\config | Out-Null
-          Copy-Item config\default.yaml dist\AimLab\config\default.yaml -Force
-          if (-not (Test-Path dist\AimLab\AimLab.exe)) { throw "AimLab.exe missing" }
-          $smoke = Start-Process -FilePath "dist\AimLab\AimLab.exe" -ArgumentList "--help" -Wait -PassThru
-          if ($smoke.ExitCode -ne 0) { throw "AimLab.exe --help failed with exit code $($smoke.ExitCode)" }
+          if (-not (Test-Path dist\ValoAim\ValoAim.exe)) { throw "ValoAim.exe missing" }
+          $smoke = Start-Process -FilePath "dist\ValoAim\ValoAim.exe" -ArgumentList "--help" -Wait -PassThru
+          if ($smoke.ExitCode -ne 0) { throw "ValoAim.exe --help failed with exit code $($smoke.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: aimlab-windows-x64-${{ github.sha }}
-          path: dist/AimLab/
+          name: valoaim-windows-x64-${{ github.sha }}
+          path: dist/ValoAim/

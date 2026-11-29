@@ -46,10 +46,20 @@ def build_source(
     raise CaptureError(f"unknown capture source {kind!r}")
 
 
+def _module_available(name: str) -> bool:
+    try:
+        __import__(name)
+        return True
+    except ImportError:
+        return False
+
+
 def describe_capture_support() -> dict[str, bool | str]:
     return {
         "platform": sys.platform,
         "screen_available": sys.platform == "win32",
+        "wgc_available": _module_available("windows_capture"),
+        "dxcam_available": _module_available("dxcam"),
         "video_available": True,
         "synthetic_available": True,
         "default": resolve_source_kind(Settings()) if sys.platform == "win32" else "synthetic",

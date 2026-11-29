@@ -5,7 +5,7 @@
 #include "ValoAimTypes.h"
 #include "ValoAimTargetProvider.generated.h"
 
-UINTERFACE(BlueprintType)
+UINTERFACE(BlueprintType, Blueprintable)
 class VALOAIMBRIDGE_API UValoAimTargetProvider : public UInterface
 {
     GENERATED_BODY()
@@ -31,10 +31,14 @@ public:
 
     UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "ValoAim")
     FValoAimCameraData GetValoAimCamera() const;
+
+    /** Must return the authoritative player life state and team. Defaults are not guessed. */
+    UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "ValoAim")
+    FValoAimPlayerState GetValoAimPlayerState() const;
 };
 
 /** Implement on the weapon/character that owns the game's normal fire path. */
-UINTERFACE(BlueprintType)
+UINTERFACE(BlueprintType, Blueprintable)
 class VALOAIMBRIDGE_API UValoAimWeaponUser : public UInterface
 {
     GENERATED_BODY()

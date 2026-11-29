@@ -82,8 +82,11 @@ class AnalysisPage(Page):
         self.row_class = InfoRow("Personnage")
         self.row_distance = InfoRow("Distance viseur")
         self.row_head = InfoRow("Point de tête")
+        self.row_visibility = InfoRow("Visibilité")
+        self.row_bot = InfoRow("Bot entraînement")
         self.row_reason = InfoRow("Raison")
-        for row in (self.row_target, self.row_class, self.row_distance, self.row_head, self.row_reason):
+        for row in (self.row_target, self.row_class, self.row_distance, self.row_head,
+                    self.row_visibility, self.row_bot, self.row_reason):
             target_card.body.addWidget(row)
         detail.addWidget(target_card, 1)
 
@@ -102,6 +105,7 @@ class AnalysisPage(Page):
         self.root.addLayout(detail)
 
         self._last_image: QImage | None = None
+        self._last_preview: Preview | None = None
 
     def _toggle_debug(self, checked: bool) -> None:
         self._show_debug = checked
@@ -120,12 +124,13 @@ class AnalysisPage(Page):
         height, width, channels = rgb.shape
         image = QImage(rgb.data, width, height, channels * width, QImage.Format.Format_RGB888).copy()
         self._last_image = image
+        self._last_preview = preview
         self.image_label.setText("")
         self.image_label.setPixmap(self._render())
 
     def _render(self) -> QPixmap:
         assert self._last_image is not None
-        preview = self.controller.latest_preview
+        preview = self._last_preview
         target_size = self.image_label.size()
         source = self._last_image
         scaled = source.scaled(
@@ -213,12 +218,26 @@ class AnalysisPage(Page):
                     "anatomical": "anatomique (approx.)",
                 }.get(target.head.method.value, target.head.method.value)
                 self.row_head.set_value(f"{method} · {target.head.confidence:.2f}")
+            if target.visible is True:
+                self.row_visibility.set_value("visible", "success")
+            elif target.visible is False:
+                self.row_visibility.set_value("invisible", "danger")
+            else:
+                self.row_visibility.set_value("inconnue", "warning")
+            if target.is_bot is True:
+                self.row_bot.set_value("oui", "success")
+            elif target.is_bot is False:
+                self.row_bot.set_value("non", "danger")
+            else:
+                self.row_bot.set_value("inconnu", "warning")
             self.row_reason.set_value(target.reason)
         else:
             self.row_target.set_value("aucune", "warning")
             self.row_class.set_value("—")
             self.row_distance.set_value("—")
             self.row_head.set_value("—")
+            self.row_visibility.set_value("—")
+            self.row_bot.set_value("—")
             self.row_reason.set_value(target.reason if target is not None else "no_target")
         self.row_capture.set_value(f"{snapshot.capture_fps:.0f} images/s")
         self.row_detect.set_value(

@@ -14,7 +14,7 @@ import cv2
 from valoaim import __version__
 from valoaim.app.controller import ApplicationController
 from valoaim.capture.video import VideoSource
-from valoaim.contracts import HeadMethod
+from valoaim.contracts import HeadMethod, Point
 from valoaim.detection.factory import build_engine, export_onnx
 from valoaim.detection.model_registry import discover_models
 from valoaim.game.client import GameClient
@@ -23,6 +23,7 @@ from valoaim.head.estimator import HeadEstimator
 from valoaim.metrics.collector import MetricsCollector
 from valoaim.settings import Settings, SettingsStore
 from valoaim.system import describe_hardware, model_search_dirs
+from valoaim.targeting.evaluator import TargetConfig, TargetEvaluator
 from valoaim.tracking.tracker import TargetTracker, TrackingConfig
 
 
@@ -75,8 +76,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 def cmd_run(args: argparse.Namespace) -> int:
     settings = _settings(args)
     controller = ApplicationController(
-        settings, max_frames=args.frames, scenario=args.scenario,
-        allow_synthetic_fallback=True,
+        settings, scenario=args.scenario, allow_synthetic_fallback=True,
     )
     if not controller.start():
         print(f"cannot start: {controller.last_error}", file=sys.stderr)
@@ -86,6 +86,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     try:
         while controller.running and time.perf_counter() - started < args.seconds:
             time.sleep(0.1)
+            if args.frames is not None and (
+                controller.frames_processed >= args.frames or controller.capture_finished
+            ):
+                break
             now = time.perf_counter()
             if now - last >= 0.5:
                 last = now
@@ -155,6 +159,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     source = VideoSource(args.input, loop=False)
     tracker = TargetTracker(TrackingConfig())
     head = HeadEstimator()
+    evaluator = TargetEvaluator(TargetConfig(activation_radius_px=400.0))
     metrics = MetricsCollector()
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -175,9 +180,6 @@ def cmd_analyze(args: argparse.Namespace) -> int:
                 head.update(track, frame.size)
             t2 = time.perf_counter()
             crosshair = (frame.width / 2.0, frame.height / 2.0)
-            from valoaim.contracts import Point
-            from valoaim.targeting.evaluator import TargetConfig, TargetEvaluator
-            evaluator = TargetEvaluator(TargetConfig(activation_radius_px=400.0))
             target = evaluator.evaluate(tracks, Point(*crosshair), frame.t_capture)
             total = (t2 - frame.t_capture) * 1000.0
             metrics.record_frame(

@@ -71,6 +71,7 @@ class SimulatedActor:
             screen_box=BBox(left, top, self.w, self.h),
             head_screen=head,
             head_confidence=1.0 if self.visible else 0.0,
+            head_authoritative=True,
             distance_m=self.distance_m,
         )
 
@@ -98,6 +99,7 @@ class SimulatedGame:
     ])
     player: GamePlayer = field(default_factory=lambda: GamePlayer(alive=True, team="blue", can_fire=True, reloading=False, ammo=30))
     seq: int = 0
+    last_command_seq: int = 0
     commands: int = 0
     applied: int = 0
     rejected: int = 0
@@ -125,11 +127,21 @@ class SimulatedGame:
             protocol_version=self.protocol_version,
             game_version=self.game_version,
             session_id=self.session_id,
-            server_time=time.perf_counter(),
+            server_time=time.time(),
             training_mode=self.training_active,
             training_authorized=self.training_authorized,
-            capabilities=("state", "aim", "fire", "head_projection", "visibility"),
+            capabilities=(
+                "state",
+                "aim",
+                "fire",
+                "head_projection",
+                "head_authoritative",
+                "visibility",
+                "bot_filter",
+                "command_envelope",
+            ),
             game_name=self.game_name,
+            last_command_seq=self.last_command_seq,
         )
 
     def state(self) -> GameState:
@@ -139,7 +151,7 @@ class SimulatedGame:
             return GameState(
                 session_id=self.session_id,
                 seq=self.seq,
-                timestamp=time.perf_counter(),
+                timestamp=time.time(),
                 camera=self.camera,
                 player=self.player,
                 training=GameTraining(active=self.training_active, authorized=self.training_authorized),
@@ -157,6 +169,8 @@ class SimulatedGame:
         actor = self._actor(actor_id)
         if actor is None:
             raise GameRefusedError("unknown target")
+        if not actor.is_bot:
+            raise GameRefusedError("target is not a bot")
         if not actor.is_enemy:
             raise GameRefusedError("target is an ally")
         if not actor.alive:
@@ -165,16 +179,26 @@ class SimulatedGame:
             raise GameRefusedError("target is not visible")
         return actor
 
+    def _accept_command(self, payload: AimPayload | FirePayload) -> None:
+        """Validate session, expiry and monotonic sequence before any action."""
+        if payload.session_id != self.session_id:
+            raise GameProtocolError("unknown session")
+        age = time.time() - payload.timestamp
+        if age < -0.5 or age > payload.ttl_ms / 1000.0:
+            raise GameRefusedError("command expired")
+        if payload.command_seq <= self.last_command_seq:
+            raise GameRefusedError("duplicate or out-of-order command")
+        self.last_command_seq = payload.command_seq
+
     def _advance_reload(self, now: float) -> None:
         if self.player.reloading and now >= self._reload_until:
             self.player = replace(self.player, reloading=False, ammo=30)
 
     def apply_aim(self, payload: AimPayload) -> GameAck:
         with self._lock:
-            if payload.session_id != self.session_id:
-                raise GameProtocolError("unknown session")
-            if not self.training_authorized:
-                raise GameRefusedError("training session is read-only")
+            self._accept_command(payload)
+            if not self.training_active or not self.training_authorized:
+                raise GameRefusedError("aim is only allowed in an authorized training session")
             self._valid_enemy(payload.target_id)
             now = time.perf_counter()
             while self._aim_times and self._aim_times[0] < now - 1.0:
@@ -199,18 +223,17 @@ class SimulatedGame:
             for actor in self.actors:
                 actor.x -= dx * px_per_deg_x
                 actor.y += dy * px_per_deg_y
-                actor.x = max(0.0, min(float(self.width), actor.x))
-                actor.y = max(0.0, min(float(self.height), actor.y))
+                actor.x = max(0.0, min(float(self.width - 1), actor.x))
+                actor.y = max(0.0, min(float(self.height - 1), actor.y))
             self.commands += 1
             self.applied += 1
             self.last_error = ""
             self.events.append({"kind": "aim", "dx": dx, "dy": dy, "target": payload.target_id})
-            return GameAck(applied=True, reason="ok", seq=self.seq)
+            return GameAck(applied=True, reason="ok", seq=payload.command_seq)
 
     def fire(self, payload: FirePayload) -> FireAck:
         with self._lock:
-            if payload.session_id != self.session_id:
-                raise GameProtocolError("unknown session")
+            self._accept_command(payload)
             if not self.training_authorized or not self.training_active:
                 raise GameRefusedError("firing is only allowed in an authorized training session")
             self._valid_enemy(payload.target_id)
@@ -222,15 +245,15 @@ class SimulatedGame:
                 raise GameRefusedError("weapon cannot fire")
             if self.player.reloading:
                 self.rejected += 1
-                return FireAck(fired=False, reason="reloading", shots=self.fire_shots)
+                return FireAck(fired=False, reason="reloading", shots=self.fire_shots, seq=payload.command_seq)
             if self.player.ammo <= 0:
                 self.player = replace(self.player, reloading=True)
                 self._reload_until = now + 1.2
                 self.rejected += 1
-                return FireAck(fired=False, reason="no_ammo", shots=self.fire_shots)
+                return FireAck(fired=False, reason="no_ammo", shots=self.fire_shots, seq=payload.command_seq)
             if now - self._last_shot < self.fire_interval_s:
                 self.rejected += 1
-                return FireAck(fired=False, reason="cooldown", shots=self.fire_shots)
+                return FireAck(fired=False, reason="cooldown", shots=self.fire_shots, seq=payload.command_seq)
             self._last_shot = now
             self.player = replace(self.player, ammo=self.player.ammo - 1)
             self.fire_shots += 1
@@ -238,7 +261,7 @@ class SimulatedGame:
                 self.player = replace(self.player, reloading=True)
                 self._reload_until = now + 1.2
             self.events.append({"kind": "fire", "target": payload.target_id, "shots": self.fire_shots})
-            return FireAck(fired=True, reason="ok", shots=self.fire_shots)
+            return FireAck(fired=True, reason="ok", shots=self.fire_shots, seq=payload.command_seq)
 
     # --- test controls ---------------------------------------------------
     def set_training(self, active: bool, authorized: bool) -> None:
@@ -269,6 +292,7 @@ class SimulatedGame:
     def new_session(self) -> str:
         with self._lock:
             self.session_id = uuid.uuid4().hex[:16]
+            self.last_command_seq = 0
             return self.session_id
 
 
@@ -328,6 +352,9 @@ def make_handler(game: SimulatedGame):
             if not self._require_session():
                 return
             length = int(self.headers.get("Content-Length", 0))
+            if length <= 0 or length > 64 * 1024:
+                self._send(400, {"error": "invalid body length"})
+                return
             try:
                 raw = json.loads(self.rfile.read(length).decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
@@ -340,7 +367,10 @@ def make_handler(game: SimulatedGame):
                     return
                 if path == "/valoaim/v2/fire":
                     ack = game.fire(FirePayload.from_dict(raw))
-                    self._send(200, {"fired": ack.fired, "reason": ack.reason, "shots": ack.shots})
+                    self._send(200, {
+                        "fired": ack.fired, "reason": ack.reason,
+                        "shots": ack.shots, "seq": ack.seq,
+                    })
                     return
             except GameUnavailableError as exc:
                 self._send(429, {"error": str(exc)})
@@ -391,11 +421,13 @@ class SimulatorServer:
         return self
 
     def stop(self) -> None:
+        if self._thread is None:
+            self._server.server_close()
+            return
         self._server.shutdown()
         self._server.server_close()
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
-            self._thread = None
+        self._thread.join(timeout=2.0)
+        self._thread = None
 
     def __enter__(self) -> "SimulatorServer":
         return self.start()

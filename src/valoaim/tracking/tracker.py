@@ -66,6 +66,7 @@ class _TrackState:
     velocity_px_s: Point = field(default_factory=lambda: Point(0.0, 0.0))
     native_actor_id: int | None = None
     is_enemy: bool | None = None
+    is_bot: bool | None = None
     alive: bool | None = None
     visible: bool | None = None
     distance_m: float | None = None
@@ -79,6 +80,7 @@ class _TrackState:
     def _copy_native(self, detection: Detection) -> None:
         self.native_actor_id = detection.native_actor_id
         self.is_enemy = detection.is_enemy
+        self.is_bot = detection.is_bot
         self.alive = detection.alive
         self.visible = detection.visible
         self.distance_m = detection.distance_m
@@ -106,7 +108,15 @@ class _TrackState:
 
     def miss(self) -> None:
         self.missed += 1
+        # Never keep an authoritative identity or team after a lost frame.
         self.native_head = None
+        self.native_actor_id = None
+        self.is_enemy = None
+        self.is_bot = None
+        self.alive = None
+        self.visible = None
+        self.distance_m = None
+        self.keypoints = ()
         if self.phase is TrackPhase.CONFIRMED:
             self.phase = TrackPhase.LOST
         elif self.phase is TrackPhase.TENTATIVE:
@@ -131,6 +141,7 @@ class _TrackState:
             head=self.native_head,
             native_actor_id=self.native_actor_id,
             is_enemy=self.is_enemy,
+            is_bot=self.is_bot,
             alive=self.alive,
             visible=self.visible,
             distance_m=self.distance_m,

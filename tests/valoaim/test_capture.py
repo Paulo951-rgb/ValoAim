@@ -89,6 +89,14 @@ def test_screen_source_is_unavailable_off_windows():
         ScreenSource()
 
 
+def test_screen_source_closed_window_raises(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    source = ScreenSource()
+    source._closed = True
+    with pytest.raises(CaptureError, match="closed"):
+        source.read()
+
+
 def test_factory_auto_uses_synthetic_on_linux():
     settings = Settings(capture_source="auto", video_path="", game_endpoint="")
     if sys.platform != "win32":

@@ -46,7 +46,7 @@ def make_backend(
             )
         raise ModelLoadError(
             "the selected model is a PyTorch .pt checkpoint but ultralytics/torch are not installed. "
-            "Export it once to ONNX with: python -m valoaim.cli export-model <file.pt>"
+            "Export it once to ONNX with: python -m valoaim export-model <file.pt>"
         )
     return UltralyticsBackend(
         candidate.path,
@@ -66,7 +66,9 @@ def build_engine(
     try:
         candidate = select_model(explicit, model_search_dirs(models_dir))
     except ModelNotFoundError:
-        if allow_synthetic_fallback:
+        # A user-selected model that is missing/invalid is an error, never a
+        # reason to silently run the synthetic backend.
+        if allow_synthetic_fallback and not explicit:
             return DetectionEngine(
                 SyntheticColorBackend(confidence_threshold=settings.confidence_threshold),
                 confidence_threshold=settings.confidence_threshold,

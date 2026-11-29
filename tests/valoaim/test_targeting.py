@@ -6,14 +6,15 @@ from valoaim.contracts import BBox, HeadEstimate, HeadMethod, Point, Track
 from valoaim.targeting.evaluator import TargetConfig, TargetEvaluator
 
 
-def track(track_id=1, head=(100, 100), conf=0.9, enemy=None, alive=None, visible=None, distance=None, class_name="yoru"):
+def track(track_id=1, head=(100, 100), conf=0.9, enemy=None, alive=None, visible=None,
+          distance=10.0, class_name="yoru", is_bot=None):
     box = BBox(80, 90, 40, 100)
     return Track(
         track_id=track_id, class_id=7, class_name=class_name, confidence=0.9,
         bbox=box, velocity=Point(0, 0), first_seen=0.0, last_seen=0.0,
         age=2, hits=2, missed=0, confirmed=True, history=deque([box], maxlen=4),
         head=HeadEstimate(head[0], head[1], conf, HeadMethod.ANATOMICAL),
-        is_enemy=enemy, alive=alive, visible=visible, distance_m=distance,
+        is_enemy=enemy, is_bot=is_bot, alive=alive, visible=visible, distance_m=distance,
         native_actor_id=track_id * 100,
     )
 
@@ -59,6 +60,12 @@ def test_unreliable_head_is_excluded():
     assert not state.valid
 
 
+def test_native_target_without_distance_is_rejected():
+    state = evaluator().evaluate([track(1, (100, 100), distance=None)], Point(100, 100), 0.0)
+    assert not state.valid
+    assert state.reason == "no_target"
+
+
 def test_distance_limit_is_enforced():
     state = evaluator().evaluate([track(1, (100, 100), distance=50.0)], Point(100, 100), 0.0)
     assert not state.valid
@@ -92,3 +99,14 @@ def test_target_lost_invalidates_previous():
     state = ev.evaluate([], Point(100, 100), 0.05)
     assert not state.valid
     assert state.reason == "target_lost"
+
+
+def test_selected_target_exposes_visibility():
+    state = evaluator().evaluate([track(1, (100, 100), visible=True)], Point(100, 100), 0.0)
+    assert state.valid
+    assert state.visible is True
+
+
+def test_non_bot_native_target_is_rejected():
+    state = evaluator().evaluate([track(1, (100, 100), is_bot=False)], Point(100, 100), 0.0)
+    assert not state.valid

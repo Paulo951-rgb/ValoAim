@@ -28,16 +28,16 @@ public:
     FString CharacterName;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim")
-    FString Team = TEXT("red");
+    FString Team;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim")
-    bool bIsEnemy = true;
+    bool bIsEnemy = false;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim")
-    bool bIsBot = true;
+    bool bIsBot = false;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim")
-    bool bAlive = true;
+    bool bAlive = false;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim")
     FName HeadSocketName = NAME_None;
@@ -56,6 +56,6 @@ public:
     void SetAlive(bool bNewAlive) { bAlive = bNewAlive; }
 
 private:
-    FVector ResolveHeadLocation() const;
+    bool ResolveHeadLocation(FVector& OutHead) const;
     bool IsVisibleFrom(APlayerController* Viewer, const FVector& WorldHead) const;
 };

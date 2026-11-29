@@ -17,6 +17,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from valoaim.errors import SettingsError
 
@@ -55,6 +56,18 @@ class Settings:
         self.validate()
 
     def validate(self) -> None:
+        for name in (
+            "game_endpoint", "game_token", "model_path", "video_path",
+            "window_title", "capture_source",
+        ):
+            if not isinstance(getattr(self, name), str):
+                raise SettingsError(f"{name} must be a string")
+        for name in (
+            "assist_enabled", "auto_fire_enabled", "allow_remote_game",
+            "show_debug_overlay", "allow_anatomical_head",
+        ):
+            if not isinstance(getattr(self, name), bool):
+                raise SettingsError(f"{name} must be a boolean")
         if not (1 <= int(self.analysis_fps) <= 240):
             raise SettingsError("analysis_fps must be between 1 and 240")
         if not (0.0 <= float(self.confidence_threshold) <= 1.0):
@@ -70,7 +83,9 @@ class Settings:
         if self.capture_source not in _ALLOWED_SOURCES:
             raise SettingsError(f"capture_source must be one of {_ALLOWED_SOURCES}")
         if self.capture_region and (
-            len(self.capture_region) != 4
+            not isinstance(self.capture_region, list)
+            or len(self.capture_region) != 4
+            or not all(isinstance(v, int) and not isinstance(v, bool) for v in self.capture_region)
             or self.capture_region[2] <= self.capture_region[0]
             or self.capture_region[3] <= self.capture_region[1]
         ):
@@ -81,13 +96,16 @@ class Settings:
             raise SettingsError("max_correction_deg_per_tick must be between 0.05 and 20")
         if not (16.0 <= float(self.fire_interval_ms) <= 2000.0):
             raise SettingsError("fire_interval_ms must be between 16 and 2000")
-        if not isinstance(self.assist_enabled, bool) or not isinstance(self.auto_fire_enabled, bool):
-            raise SettingsError("assist_enabled and auto_fire_enabled must be booleans")
+        if any(ord(ch) < 32 for ch in self.game_token):
+            raise SettingsError("game_token must not contain control characters")
         if self.game_endpoint and not self.game_endpoint.startswith(("http://", "https://")):
             raise SettingsError("game_endpoint must be an http(s) URL")
         if self.game_endpoint and not self.allow_remote_game:
-            host = self.game_endpoint.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
-            if host.lower() not in ("127.0.0.1", "localhost", "::1", "[::1]"):
+            try:
+                host = urlsplit(self.game_endpoint).hostname or ""
+            except ValueError as exc:
+                raise SettingsError("game_endpoint is not a valid URL") from exc
+            if host.lower() not in ("127.0.0.1", "localhost", "::1"):
                 raise SettingsError(
                     "game_endpoint must be loopback unless allow_remote_game is enabled"
                 )

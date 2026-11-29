@@ -4,7 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "ValoAimDebugComponent.generated.h"
 
-/** Draws target boxes, head points and the aim line. Debug only; no gameplay effect. */
+/** Draws head markers, feet-to-head lines and name labels. Debug only; no gameplay effect. */
 UCLASS(ClassGroup = (ValoAim), meta = (BlueprintSpawnableComponent))
 class VALOAIMBRIDGE_API UValoAimDebugComponent : public UActorComponent
 {

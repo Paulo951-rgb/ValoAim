@@ -54,6 +54,7 @@ def test_collector_snapshot_and_export(tmp_path):
     path = collector.export_json(tmp_path / "m.json")
     payload = json.loads(path.read_text())
     assert payload["session"]["frames"] == 10
+    assert payload["session"]["started_at_utc"].endswith("+00:00")
     assert payload["latency_ms"]["detect"]["count"] == 10
     csv_path = collector.export_csv(tmp_path / "m.csv")
     assert csv_path.read_text().startswith("started_at,")
