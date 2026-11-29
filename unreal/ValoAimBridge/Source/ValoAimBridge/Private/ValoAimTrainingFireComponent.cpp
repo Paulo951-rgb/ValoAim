@@ -2,6 +2,7 @@
 
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "ValoAimProviderLookup.h"
 #include "ValoAimTargetProvider.h"
 
 UValoAimTrainingFireComponent::UValoAimTrainingFireComponent()
@@ -46,17 +47,42 @@ void UValoAimTrainingFireComponent::TickComponent(float DeltaTime, ELevelTick Ti
         return;
     }
     APlayerController* Controller = Cast<APlayerController>(GetOwner());
-    if (!Controller)
+    if (!Controller || !Controller->IsLocalController())
     {
-        LastStatus = TEXT("owner is not a PlayerController");
+        LastStatus = TEXT("owner is not a local PlayerController");
         return;
     }
-    if (bRequireTraining &&
-        !IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(GetOwner()))
+    UWorld* World = GetWorld();
+    if (!World)
     {
-        LastStatus = TEXT("training not authorized");
+        LastStatus = TEXT("no world");
         return;
     }
+
+    UObject* Provider = FindValoAimProvider(World);
+    if (bRequireTraining)
+    {
+        if (!Provider ||
+            !IValoAimTargetProvider::Execute_IsTrainingRangeActive(Provider) ||
+            !IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(Provider))
+        {
+            LastStatus = TEXT("training not active or not authorized");
+            return;
+        }
+    }
+    if (!Provider)
+    {
+        LastStatus = TEXT("no IValoAimTargetProvider");
+        return;
+    }
+    const FValoAimPlayerState PlayerState =
+        IValoAimTargetProvider::Execute_GetValoAimPlayerState(Provider);
+    if (!PlayerState.bAlive)
+    {
+        LastStatus = TEXT("player is not alive");
+        return;
+    }
+
     APawn* Pawn = Controller->GetPawn();
     if (!Pawn || !Pawn->GetClass()->ImplementsInterface(UValoAimWeaponUser::StaticClass()))
     {
@@ -79,22 +105,35 @@ void UValoAimTrainingFireComponent::TickComponent(float DeltaTime, ELevelTick Ti
         LastStatus = TEXT("no ammo");
         return;
     }
-    const float Now = GetWorld()->GetTimeSeconds();
+    const float Now = World->GetTimeSeconds();
     const float Interval = FMath::Max(MinimumIntervalSeconds, Weapon.SecondsBetweenShots);
     if (Now - LastFireTime < Interval)
     {
         LastStatus = TEXT("cooldown");
         return;
     }
+
     TArray<FValoAimTargetData> Targets;
-    IValoAimTargetProvider::Execute_GetValoAimTargets(GetOwner(), Targets);
+    IValoAimTargetProvider::Execute_GetValoAimTargets(Provider, Targets);
 
     int32 Width = 0;
     int32 Height = 0;
     Controller->GetViewportSize(Width, Height);
-    const FValoAimCameraData Camera = IValoAimTargetProvider::Execute_GetValoAimCamera(GetOwner());
-    const FVector2D Crosshair = Camera.Crosshair.IsNearlyZero()
-        ? FVector2D(Width * 0.5f, Height * 0.5f) : Camera.Crosshair;
+    if (Width <= 0 || Height <= 0)
+    {
+        LastStatus = TEXT("no viewport");
+        return;
+    }
+    const FValoAimCameraData Camera = IValoAimTargetProvider::Execute_GetValoAimCamera(Provider);
+    FVector2D Crosshair = Camera.Crosshair;
+    if (Crosshair.IsNearlyZero() ||
+        Crosshair.X < 0.0f || Crosshair.X >= Width ||
+        Crosshair.Y < 0.0f || Crosshair.Y >= Height)
+    {
+        LastStatus = TEXT("provider returned no valid crosshair");
+        return;
+    }
+
     FValoAimTargetData Target;
     if (!SelectTarget(Targets, Crosshair, Target))
     {

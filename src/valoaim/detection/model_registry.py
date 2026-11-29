@@ -164,9 +164,9 @@ def resolve_class_names(path: str | Path, kind: str, num_classes: int | None) ->
         names = read_onnx_names(path)
     if not names and kind == "ultralytics":
         names = read_pt_names(path)
-    if not names and num_classes == len(VALORANT_CLASSES):
-        names = list(VALORANT_CLASSES)
     if not names and num_classes:
+        # A class count alone is not evidence of identity. Never label an
+        # arbitrary 8-class model as the eight Valorant duelists.
         names = [f"class_{i}" for i in range(num_classes)]
     return names
 

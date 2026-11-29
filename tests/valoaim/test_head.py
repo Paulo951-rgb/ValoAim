@@ -87,3 +87,36 @@ def test_resolution_change_clears_smoothing():
     result = est.update(track(head=HeadEstimate(200, 110, 0.95, HeadMethod.NATIVE, True)), (640, 360))
     assert result.head is not None
     assert abs(result.head.x - 200) < 1.0
+
+
+def test_non_authoritative_native_head_is_used_before_anatomical_guess():
+    from valoaim.contracts import BBox, HeadEstimate, HeadMethod, Track
+    from valoaim.head.estimator import HeadConfig, HeadEstimator
+
+    track = Track(
+        track_id=1, class_id=0, class_name="jett", confidence=0.9,
+        bbox=BBox(10, 10, 20, 40), velocity=Point(0, 0),
+        first_seen=0.0, last_seen=0.0,
+        head=HeadEstimate(20.0, 12.0, 0.7, HeadMethod.ANATOMICAL, authoritative=False),
+    )
+    estimator = HeadEstimator(HeadConfig(allow_anatomical=False))
+    estimator.update(track, (100, 100))
+    assert track.head is not None
+    assert track.head.method is HeadMethod.ANATOMICAL
+    assert track.head.x == pytest.approx(20.0)
+    assert track.head.authoritative is False
+
+
+def test_authoritative_native_head_with_zero_confidence_does_not_fall_back():
+    from valoaim.contracts import HeadMethod, Track
+    from valoaim.head.estimator import HeadConfig, HeadEstimator
+
+    track = Track(
+        track_id=1, class_id=0, class_name="jett", confidence=0.9,
+        bbox=BBox(10, 10, 20, 40), velocity=Point(0, 0),
+        first_seen=0.0, last_seen=0.0,
+        head=HeadEstimate(20.0, 12.0, 0.0, HeadMethod.NATIVE, authoritative=True),
+    )
+    estimator = HeadEstimator(HeadConfig(allow_anatomical=True))
+    estimator.update(track, (100, 100))
+    assert track.head is None

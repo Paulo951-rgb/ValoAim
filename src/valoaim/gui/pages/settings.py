@@ -327,9 +327,20 @@ class SettingsPage(Page):
 
     def _save(self) -> None:
         try:
+            previous = self.controller.settings
             settings = self._collect()
             self.controller.update_settings(settings)
-            self.status.setText("enregistré")
+            restart_fields = (
+                "capture_source", "video_path", "window_title", "capture_region",
+                "model_path", "input_size", "game_endpoint", "game_token",
+                "allow_remote_game",
+            )
+            needs_restart = self.controller.running and any(
+                getattr(previous, name) != getattr(settings, name) for name in restart_fields
+            )
+            self.status.setText(
+                "enregistré — redémarrez l'analyse pour appliquer" if needs_restart else "enregistré"
+            )
             self.status.setStyleSheet(f"color: {theme.SUCCESS};")
         except Exception as exc:
             self.status.setText(f"invalide : {exc}")

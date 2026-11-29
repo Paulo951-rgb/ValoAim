@@ -7,11 +7,11 @@ courants sont dans l'interface et sont sauvegardés automatiquement.
 
 | Réglage | Défaut | Plage | Effet |
 |---|---:|---:|---|
-| Fréquence d'analyse | 60 FPS | 1–240 | cadence cible de la boucle ; indépendante du rendu du jeu |
-| Seuil de confiance | 0,50 | 0–1 | détections sous ce seuil ignorées |
+| Fréquence d'analyse | 60 FPS | 30 / 60 / 90 / 120 (interface) | cadence cible de la boucle ; indépendante du rendu du jeu |
+| Seuil de confiance | 0,50 | 0,05–0,95 (interface) | détections sous ce seuil ignorées |
 | Sensibilité de l'assistance | 0,50 | 0–1 | gain de correction (0,10 à 1,00) |
-| Rayon d'activation | 220 px | 10–1200 | distance viseur ↔ tête autorisée |
-| Distance maximale | 40 m | 1–250 | limite de cible native |
+| Rayon d'activation | 220 px | 20–1000 (interface) | distance viseur ↔ tête autorisée |
+| Distance maximale | 40 m | 1–200 (interface) | limite de cible native |
 | Assistance | désactivée | — | interrupteur général |
 | Tir automatique | désactivé | — | **camp d'entraînement uniquement** |
 
@@ -62,9 +62,9 @@ Ordre :
 4. `models/` à la racine du dépôt.
 
 Extensions : `.onnx` prioritaire, puis `.pt`. Les noms de classes sont lus dans
-les métadonnées ONNX ou le checkpoint Ultralytics ; à défaut, les 8 classes
-Valorant sont utilisées. Un modèle dont les classes ne correspondent pas est
-signalé, pas deviné.
+les métadonnées ONNX ou le checkpoint Ultralytics. Si le modèle n'expose pas ses
+noms, ValoAim affiche `class_0`, `class_1`, etc. ; il ne suppose jamais que huit
+classes sont les huit duellistes et n'invente aucune identité.
 
 ## Profil de performance
 

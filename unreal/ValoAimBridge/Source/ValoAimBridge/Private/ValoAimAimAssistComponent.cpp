@@ -2,6 +2,8 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
+#include "ValoAimProviderLookup.h"
 #include "ValoAimTargetProvider.h"
 
 UValoAimAimAssistComponent::UValoAimAimAssistComponent()
@@ -18,19 +20,32 @@ void UValoAimAimAssistComponent::StopAssist()
     PendingYaw = 0.0f;
     PendingPitch = 0.0f;
     bHasPending = false;
+    ExternalTargetId = INDEX_NONE;
+    LastExternalCommandTime = -1000.0;
 }
 
-void UValoAimAimAssistComponent::ApplyExternalCorrection(float YawDegrees, float PitchDegrees)
+void UValoAimAimAssistComponent::ApplyExternalCorrection(int32 TargetId, float YawDegrees,
+                                                         float PitchDegrees)
 {
-    if (!bEnabled || !FMath::IsFinite(YawDegrees) || !FMath::IsFinite(PitchDegrees))
+    if (!bEnabled || TargetId == INDEX_NONE ||
+        !FMath::IsFinite(YawDegrees) || !FMath::IsFinite(PitchDegrees))
     {
         return;
     }
+    if (TargetId != ExternalTargetId)
+    {
+        // Never carry a correction queued for a previous target into a new one.
+        PendingYaw = 0.0f;
+        PendingPitch = 0.0f;
+        bHasPending = false;
+    }
+    ExternalTargetId = TargetId;
     PendingYaw += FMath::Clamp(YawDegrees, -MaxStepDegrees, MaxStepDegrees);
     PendingPitch += FMath::Clamp(PitchDegrees, -MaxStepDegrees, MaxStepDegrees);
     PendingYaw = FMath::Clamp(PendingYaw, -MaxStepDegrees, MaxStepDegrees);
     PendingPitch = FMath::Clamp(PendingPitch, -MaxStepDegrees, MaxStepDegrees);
     bHasPending = true;
+    LastExternalCommandTime = FPlatformTime::Seconds();
 }
 
 bool UValoAimAimAssistComponent::SelectTarget(const TArray<FValoAimTargetData>& Targets,
@@ -41,21 +56,20 @@ bool UValoAimAimAssistComponent::SelectTarget(const TArray<FValoAimTargetData>& 
     float BestDistance = TNumericLimits<float>::Max();
     for (const FValoAimTargetData& Target : Targets)
     {
-        if (!Target.IsUsableForAssist() || Target.DistanceMeters > MaxDistanceMeters)
+        if (!Target.IsUsableForAssist()
+            || Target.HeadConfidence < MinHeadConfidence
+            || Target.DistanceMeters > MaxDistanceMeters)
         {
             continue;
         }
         const float Distance = FVector2D::Distance(Target.HeadScreen, Crosshair);
-        if (Distance > ActivationRadiusPx)
+        if (Distance > ActivationRadiusPx || Distance >= BestDistance)
         {
             continue;
         }
-        if (Distance < BestDistance)
-        {
-            BestDistance = Distance;
-            OutTarget = Target;
-            bFound = true;
-        }
+        BestDistance = Distance;
+        OutTarget = Target;
+        bFound = true;
     }
     return bFound;
 }
@@ -63,6 +77,10 @@ bool UValoAimAimAssistComponent::SelectTarget(const TArray<FValoAimTargetData>& 
 void UValoAimAimAssistComponent::ApplyCameraDelta(APlayerController* Controller,
                                                   float YawDegrees, float PitchDegrees) const
 {
+    if (!Controller || !Controller->IsLocalController())
+    {
+        return;
+    }
     FRotator Rotation = Controller->GetControlRotation();
     Rotation.Yaw += YawDegrees;
     Rotation.Pitch = FMath::Clamp(Rotation.Pitch + PitchDegrees, -89.0f, 89.0f);
@@ -81,17 +99,63 @@ void UValoAimAimAssistComponent::TickComponent(float DeltaTime, ELevelTick TickT
         return;
     }
     APlayerController* Controller = Cast<APlayerController>(GetOwner());
-    if (!Controller)
+    if (!Controller || !Controller->IsLocalController())
     {
-        LastStatus = TEXT("owner is not a PlayerController");
+        LastStatus = TEXT("owner is not a local PlayerController");
         StopAssist();
         return;
     }
+
+    UObject* Provider = FindValoAimProvider(GetWorld());
+    if (bRequireTraining)
+    {
+        if (!Provider ||
+            !IValoAimTargetProvider::Execute_IsTrainingRangeActive(Provider) ||
+            !IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(Provider))
+        {
+            LastStatus = TEXT("training not active or not authorized");
+            StopAssist();
+            return;
+        }
+    }
+
+    if (!Provider)
+    {
+        LastStatus = TEXT("no IValoAimTargetProvider");
+        StopAssist();
+        return;
+    }
+
     if (bExternalControl)
     {
         if (!bHasPending)
         {
             LastStatus = TEXT("waiting for bridge");
+            return;
+        }
+        if (FPlatformTime::Seconds() - LastExternalCommandTime > ExternalCommandTimeoutSeconds)
+        {
+            LastStatus = TEXT("external command expired");
+            StopAssist();
+            return;
+        }
+        TArray<FValoAimTargetData> ExternalTargets;
+        IValoAimTargetProvider::Execute_GetValoAimTargets(Provider, ExternalTargets);
+        bool bTargetValid = false;
+        for (const FValoAimTargetData& Candidate : ExternalTargets)
+        {
+            if (Candidate.ActorId == ExternalTargetId && Candidate.IsUsableForAssist() &&
+                Candidate.HeadConfidence >= MinHeadConfidence &&
+                Candidate.DistanceMeters <= MaxDistanceMeters)
+            {
+                bTargetValid = true;
+                break;
+            }
+        }
+        if (!bTargetValid)
+        {
+            LastStatus = TEXT("external target invalid");
+            StopAssist();
             return;
         }
         const float Dt = FMath::Clamp(DeltaTime, 0.001f, 0.25f);
@@ -110,15 +174,9 @@ void UValoAimAimAssistComponent::TickComponent(float DeltaTime, ELevelTick TickT
         LastStatus = FString::Printf(TEXT("external yaw=%.3f pitch=%.3f"), Yaw, Pitch);
         return;
     }
-    if (bRequireTraining &&
-        !IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(GetOwner()))
-    {
-        LastStatus = TEXT("training not authorized");
-        StopAssist();
-        return;
-    }
+
     TArray<FValoAimTargetData> Targets;
-    IValoAimTargetProvider::Execute_GetValoAimTargets(GetOwner(), Targets);
+    IValoAimTargetProvider::Execute_GetValoAimTargets(Provider, Targets);
 
     int32 Width = 0;
     int32 Height = 0;
@@ -129,9 +187,16 @@ void UValoAimAimAssistComponent::TickComponent(float DeltaTime, ELevelTick TickT
         StopAssist();
         return;
     }
-    const FValoAimCameraData Camera = IValoAimTargetProvider::Execute_GetValoAimCamera(GetOwner());
-    const FVector2D Crosshair = Camera.Crosshair.IsNearlyZero()
-        ? FVector2D(Width * 0.5f, Height * 0.5f) : Camera.Crosshair;
+    FValoAimCameraData Camera = IValoAimTargetProvider::Execute_GetValoAimCamera(Provider);
+    FVector2D Crosshair = Camera.Crosshair;
+    if (Crosshair.IsNearlyZero() ||
+        Crosshair.X < 0.0f || Crosshair.X >= Width ||
+        Crosshair.Y < 0.0f || Crosshair.Y >= Height)
+    {
+        LastStatus = TEXT("provider returned no valid crosshair");
+        StopAssist();
+        return;
+    }
 
     FValoAimTargetData Target;
     if (!SelectTarget(Targets, Crosshair, Target))
@@ -146,8 +211,17 @@ void UValoAimAimAssistComponent::TickComponent(float DeltaTime, ELevelTick TickT
         CurrentTargetId = Target.ActorId;
     }
 
-    const float FovX = Camera.HorizontalFovDegrees > 1.0f
-        ? Camera.HorizontalFovDegrees : Controller->PlayerCameraManager->GetFOVAngle();
+    float FovX = Camera.HorizontalFovDegrees;
+    if (FovX <= 1.0f)
+    {
+        if (!Controller->PlayerCameraManager)
+        {
+            LastStatus = TEXT("no camera manager or horizontal FOV");
+            StopAssist();
+            return;
+        }
+        FovX = Controller->PlayerCameraManager->GetFOVAngle();
+    }
     const float FovY = Camera.VerticalFovDegrees > 1.0f
         ? Camera.VerticalFovDegrees
         : FMath::RadiansToDegrees(2.0f * FMath::Atan(

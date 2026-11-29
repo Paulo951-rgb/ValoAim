@@ -83,13 +83,15 @@ class HeadEstimator:
 
     def _native(self, track: Track, frame_size: tuple[int, int]) -> HeadEstimate | None:
         native = track.head
-        if native is None or native.method is not HeadMethod.NATIVE:
+        if native is None or native.method is HeadMethod.UNAVAILABLE:
             return None
         if not self._in_frame(native.x, native.y, frame_size):
             return None
         if native.confidence < self.config.min_confidence:
             # Authoritative native data stays authoritative: no fallback guess.
             return None
+        # A non-authoritative game projection is still preferred over a CV
+        # anatomical guess, but it keeps its approximate label.
         return native
 
     def _pose(self, track: Track, frame_size: tuple[int, int]) -> HeadEstimate | None:

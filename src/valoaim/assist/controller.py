@@ -69,6 +69,7 @@ class AssistController:
         t_capture: float,
         dt: float,
         enabled: bool | None = None,
+        frame_size: tuple[int, int] | None = None,
     ) -> AssistDecision:
         enabled = self.config.enabled if enabled is None else bool(enabled)
         if not enabled:
@@ -90,6 +91,26 @@ class AssistController:
                 t_capture,
                 reason=target.reason if target is not None else "no_target",
             )
+        if target.native_actor_id is None:
+            self._invalidate()
+            return AssistDecision(
+                AssistStatus.TARGET_INVALID, t_capture, reason="native_actor_id_missing"
+            )
+        if target.distance_m is None:
+            self._invalidate()
+            return AssistDecision(
+                AssistStatus.TARGET_INVALID, t_capture, reason="distance_unknown"
+            )
+        if target.is_bot is False:
+            self._invalidate()
+            return AssistDecision(
+                AssistStatus.TARGET_INVALID, t_capture, reason="not_bot"
+            )
+        if target.visible is False:
+            self._invalidate()
+            return AssistDecision(
+                AssistStatus.TARGET_INVALID, t_capture, reason="not_visible"
+            )
         offset = Point(target.head.x - crosshair.x, target.head.y - crosshair.y)
         distance = math.hypot(offset.x, offset.y)
         if distance > self.config.activation_radius_px:
@@ -103,13 +124,14 @@ class AssistController:
                 AssistStatus.DEADZONE, t_capture, reason="deadzone", offset_px=offset
             )
 
+        width, height = frame_size or (camera.width, camera.height)
         fov_v = camera.fov_v_deg
         if fov_v is None:
             fov_v = math.degrees(
-                2.0 * math.atan(math.tan(math.radians(camera.fov_h_deg) / 2.0) * camera.height / camera.width)
+                2.0 * math.atan(math.tan(math.radians(camera.fov_h_deg) / 2.0) * height / width)
             )
-        deg_per_px_x = camera.fov_h_deg / float(camera.width)
-        deg_per_px_y = fov_v / float(camera.height)
+        deg_per_px_x = camera.fov_h_deg / float(width)
+        deg_per_px_y = fov_v / float(height)
         desired_dx = offset.x * deg_per_px_x * self.config.gain
         desired_dy = -offset.y * deg_per_px_y * self.config.gain
 
@@ -136,9 +158,8 @@ class AssistController:
             return AssistDecision(
                 AssistStatus.DEADZONE, t_capture, reason="converged", offset_px=offset
             )
-        target_id = target.native_actor_id if target.native_actor_id is not None else target.track_id
         request = AimRequest(
-            target_id=target_id if target_id is not None else -1,
+            target_id=target.native_actor_id,
             dx_deg=float(dx),
             dy_deg=float(dy),
             t_capture=t_capture,

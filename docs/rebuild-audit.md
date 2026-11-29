@@ -15,17 +15,17 @@ README sans vérification.
 | Élément | Volume / état |
 |---|---|
 | Paquet Python existant `src/aimlab` | 108 fichiers, ~9 850 lignes |
-| Tests existants | 270 tests collectés, tous verts dans le conteneur Linux |
+| Tests existants | 270 tests legacy + 200 tests v2 collectés, tous verts dans le conteneur Linux |
 | Interface graphique | 12 pages PySide6, testée en mode `offscreen` |
-| Plugin Unreal | **référence uniquement** : un `.uplugin` vide + un README, aucun code C++ |
-| Modèles embarqués | aucun (dossier `models/` vide, uniquement un README) |
+| Plugin Unreal | source C++ v2 présente (`ValoAimBridgeSubsystem`, composants cible/assistance/tir/debug), **non compilée ici** |
+| Modèles embarqués | aucun dans Git ; le dossier local `models/` peut contenir des poids non versionnés |
 | Configuration | YAML unique `config/default.yaml` + schéma Pydantic très technique |
 | CI | `.github/workflows/ci.yml` |
 
 Commande de vérification exécutée :
 
 ```bash
-QT_QPA_PLATFORM=offscreen python -m pytest -q      # 270 passed, 5 skipped
+QT_QPA_PLATFORM=offscreen python -m pytest -q      # 470 tests collectés, 6 ignorés dans ce conteneur
 ```
 
 ---
@@ -59,7 +59,7 @@ architecture, avec une API simplifiée.
 
 | Élément | Problème |
 |---|---|
-| Plugin Unreal | Aucun code C++ : impossible d'envoyer une commande à un vrai jeu. Le README du dossier le dit explicitement. |
+| Plugin Unreal | Le code C++ v2 existe, mais n'a pas été compilé ni exécuté dans un vrai projet Unreal. Les signatures HTTP ont été vérifiées contre les en-têtes du moteur ; la validation en jeu reste ouverte. |
 | Capture WGC / DXGI | Adaptateurs réels autour de bibliothèques optionnelles, **jamais exécutés sous Windows 11** dans cet environnement. |
 | Tir automatique | **Inexistant**. Le code interdit même explicitement tout tir. |
 | Protocole de jeu v2 | Inexistant. Le protocole v1 n'a ni identifiant de session, ni version de jeu négociée, ni endpoint de tir, ni état du camp d'entraînement détaillé. |
@@ -89,7 +89,7 @@ architecture, avec une API simplifiée.
 | `config/default.yaml` + schéma complet | `Settings` simple, persisté en JSON, 7 réglages visibles |
 | 12 pages GUI | 3 pages : Accueil, Analyse, Paramètres |
 | `aimlab.unreal.v1` | `valoaim.game.v2` avec session, auth, timestamp, validation, tir |
-| Plugin Unreal « référence » | Plugin C++ réel (non compilé ici, voir limites) |
+| Plugin Unreal « référence » | Plugin C++ v2 (non compilé ici, voir limites) |
 | Backend ONNX génériques uniquement | `DetectionEngine` avec backend `.pt` Ultralytics + `.onnx` ONNX Runtime + backend synthétique de test |
 | Sélection de cible dispersée | `TargetEvaluator` unique, indépendant du GUI |
 | Pas de tir | `TrainingFireController` Python + composant C++ côté jeu |
@@ -244,9 +244,81 @@ Cette section remplace les estimations de la phase 1 par l'état livré.
 | Assistance | bornée, progressive, arrêt immédiat, tests |
 | Tir | entraînement uniquement, cadence/munitions, tests simulateur |
 | Plugin Unreal | source complète fournie, **non compilée ni testée** |
-| Tests | 134 tests v2, tous verts dans le conteneur |
+| Tests | 200 tests v2 (470 avec le legacy), tous verts dans le conteneur |
 | Mesures | voir `docs/performance-report.md` |
 | Limites | voir `docs/known-limitations.md` |
 
 Le paquet `src/aimlab` reste présent pour retour arrière, mais les points d'entrée
 v2 (`valoaim`) ne l'importent pas.
+
+
+---
+
+## 8. Audit de durcissement du pont natif (passe du 2026-11-29)
+
+Cette passe a corrigé des défauts concrets dans le protocole et le plugin. Elle
+ne remplace pas une validation dans le vrai jeu.
+
+### 8.1 Défauts trouvés et corrigés
+
+| Défaut | Preuve / correction |
+|---|---|
+| Les handlers C++ utilisaient une signature `const FHttpServerResponse*&` incompatible avec `FHttpResultCallback` de l'API HTTPServer | Réécriture en `const FHttpResultCallback&`, réponse `TUniquePtr<FHttpServerResponse>`, code HTTP affecté après `Create`. |
+| Les réponses HTTP étaient allouées hors du game thread alors que les handlers Unreal s'exécutent sur un thread de travail | `RunOnGameThread` avec `TPromise`/`TFuture` ; l'état est possédé par la promesse, pas par la pile HTTP. L'attente est bornée si le travail n'a pas démarré ; si le game thread exécute déjà la commande, le handler attend la fin pour ne pas appliquer une commande en retard. |
+| Les routes n'étaient pas conservées, donc impossibles à délier | `TArray<FHttpRouteHandle>` + `UnbindRoute` dans `StopBridge`. |
+| `AimPayload`/`FirePayload` n'avaient ni séquence ni TTL ; un doublon ou une commande ancienne pouvait être appliqué | `command_seq`, `timestamp`, `ttl_ms` validés dans `protocol.py`, `client.py`, `simulator.py` et le plugin. |
+| Le plugin ne vérifiait que le mode entraînement, pas l'autorisation | `IsTrainingRangeActive` **et** `IsTrainingRangeAuthorized` dans `ApplyAim`, `ApplyFire`, le composant d'assistance et le composant de tir. |
+| Le filtre « bot » n'était pas appliqué dans `IsUsableForAssist` | `bIsBot` ajouté à la condition ; une cible non-bot est refusée. |
+| Le plugin ne vérifiait pas l'état vivant du joueur avant le tir | `GetValoAimPlayerState` ajouté à l'interface ; `bAlive` obligatoire. |
+| La confiance de tête était fixée à `1.0` même pour une projection anatomique | `ResolveHeadLocation` retourne si la tête vient d'une socket ; sinon `head_confidence=0.5` et `head_authoritative=false`. |
+| Le composant d'assistance pouvait appliquer une correction externe sans revérifier la cible | `ExternalTargetId` + validation de la cible à chaque tick, timeout de commande externe, arrêt immédiat. |
+| La configuration caméra par défaut inventait `1920×1080`, FOV `103°` et viseur central | Valeurs par défaut à zéro ; le provider doit fournir le viewport réel, sinon `/state` échoue explicitement. |
+| Le packaging et la CI pointaient encore vers `aimlab` | `packaging/valoaim.spec`, entry point v2, scripts PowerShell et workflow CI mis à jour. |
+| Un modèle à 8 classes sans métadonnées était étiqueté comme les huit duellistes | Suppression du repli sur `VALORANT_CLASSES` par simple comptage ; noms `class_0..class_7` et aucune identité inventée. |
+| Le plugin envoyait `distance_m=0.0` quand la caméra ne permettait pas de mesurer la distance | `bHasDistance` + JSON `null` ; le client et le `TargetEvaluator` refusent alors l'assistance/le tir. |
+| Le plugin pouvait sérialiser une tête, une boîte ou une distance non finie et faire échouer tout `/state` | Validation par acteur dans `BuildStateJson` ; un acteur malformé est ignoré, le reste de l'état reste valide. |
+| Une trame démarrée avant une déconnexion pouvait encore utiliser l'ancien état natif | `_process_frame` remet `game_state=None` si le client n'est plus connecté. |
+| Une erreur de construction du client de jeu laissait le contrôleur bloqué en `STARTING` | Construction entourée de `try/except`, état `ERROR`, ressources fermées. |
+| Un chemin de modèle explicite absent pouvait retomber silencieusement sur le backend synthétique | Le repli synthétique n'est autorisé que si aucun modèle explicite n'est demandé ; un modèle sélectionné absent/invalide échoue explicitement. |
+| Un acteur natif visible que le modèle CV ne détectait pas était perdu | `merge_native` ajoute désormais les acteurs natifs visibles non appariés ; le jeu reste autoritaire. |
+| Une tête projetée par le jeu mais non autoritaire était remplacée par une estimation CV | `HeadEstimator` préfère la projection du jeu et conserve son étiquette approximative ; une tête native autoritaire invalide ne retombe jamais sur une estimation. |
+| Le compteur d'erreurs était incrémenté deux fois par frame en échec | Suppression de l'incrément dupliqué dans `_process_loop`. |
+| L'état du jeu n'était pas vérifié frais et le simulateur utilisait `perf_counter` comme timestamp | Horodatage epoch cohérent (simulateur, plugin) ; le client refuse un état de plus de 5 s et n'envoie aucune commande si son dernier état a plus de 2 s. |
+| Le client de jeu du diagnostic n'était pas fermé si `/hello` échouait | Fermeture dans `finally`. |
+| Le statut bot natif n'était pas propagé au pipeline Python | `Detection.is_bot` → `Track.is_bot` → `TargetState.is_bot` ; le `TargetEvaluator`, l'assistance et le tir refusent `is_bot=False`, même si le plugin reste l'autorité finale. |
+| Le viseur natif n'était pas remis à l'échelle de la frame capturée | `ViewportTransform.viewport_to_frame` pour le viseur et `frame_size` pour le calcul degrés/pixel ; un test couvre le cas 1920×1080 → 960×540. |
+| Une frame stale laissait la cible et les actions précédentes dans le snapshot | `_process_frame` remet `_target`, `_last_assist` et `_last_fire` à `None` quand la frame est rejetée. |
+| Une erreur d'ouverture de capture n'était pas remontée | `_capture_loop` capture l'exception, enregistre l'erreur et ferme le slot. |
+| Les corrections externes en attente pouvaient survivre à un changement de cible | `ApplyExternalCorrection` remet `PendingYaw`/`PendingPitch` à zéro si `TargetId` change. |
+| La date de session exportée était un compteur `perf_counter` | `SessionStats.started_at_utc` (ISO 8601 UTC) ajouté aux exports JSON/CSV. |
+| L'exécutable PyInstaller `ValoAim.exe --help` ouvrait la GUI et ne rendait jamais la main | `packaging/valoaim_entry.py` route les arguments vers le CLI et n'ouvre la GUI que sans argument ; test de fumée ajouté. |
+| Une fenêtre WGC fermée faisait tourner la boucle de capture indéfiniment sur des `None` | `ScreenSource.read` lève `CaptureError("capture window closed")` ; test ajouté. |
+| Les compteurs et fenêtres de latence étaient lus par la GUI pendant que le worker les modifiait | Verrou `RLock` dans `MetricsCollector` pour `record_frame`, `reset`, `snapshot`, `session_stats` et les exports. |
+| `valoaim run --frames N` attendait la durée `--seconds` même après N images | La boucle CLI sort dès que `frames_processed >= frames`. |
+| Le plugin pouvait sérialiser un viseur à `(0,0)` comme valide | `BuildStateJson` refuse un viseur quasi nul, comme le composant d'assistance. |
+
+### 8.2 Preuves exécutées dans ce conteneur
+
+```bash
+python -m pytest -q                       # suite complète legacy + v2
+python -m valoaim check                   # diagnostic, jeu absent attendu
+python -m valoaim run --source synthetic --frames 30 --seconds 20
+python -m valoaim.gui --help
+```
+
+Les tests ajoutés couvrent : doublons/hors-séquence/TTL des commandes, refus
+hors entraînement, refus d'une cible non-bot, séquence croissante du client,
+état `seq` rétrograde, champs d'enveloppe invalides, signatures HTTP du plugin,
+stockage des routes, usage de `TPromise`, gardes bot/entraînement, et absence de
+confiance de tête fabriquée.
+
+### 8.3 Ce qui reste non validé
+
+- Compilation du plugin dans Unreal Engine 5.3+ et exécution dans le jeu.
+- Capture WGC/DXGI et GUI sur Windows 11 réel.
+- Backend GPU : aucun GPU dans ce conteneur ; aucun chiffre GPU n'est annoncé.
+- Comportement du serveur HTTP Unreal avec `HTTPServer.Listeners` : le plugin
+  documente que l'adresse d'écoute est configurée par le projet, pas par le
+  module. La validation doit vérifier que le listener est bien `127.0.0.1`.
+- Modèle `best.pt`/`best.onnx` : présent localement mais non versionné ; la CI
+  saute le benchmark d'inférence s'il est absent et ne fabrique aucun résultat.

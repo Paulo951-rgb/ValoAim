@@ -107,4 +107,9 @@ def test_missed_track_drops_stale_native_head():
     assert tracks[0].head is not None
     tracks = t.step([], 0.04)
     assert tracks[0].head is None
+    assert tracks[0].native_actor_id is None
+    assert tracks[0].is_enemy is None
+    assert tracks[0].alive is None
+    assert tracks[0].visible is None
+    assert tracks[0].distance_m is None
     assert not tracks[0].confirmed

@@ -26,7 +26,7 @@ rien, ne pilote pas la souris et ne contourne aucun anti-cheat.
 | Sélection de cible | **implémentée, testée** | `tests/valoaim/test_targeting.py` |
 | Assistance bornée | **implémentée, testée** | `tests/valoaim/test_assist.py` |
 | Tir d'entraînement | **implémenté, testé contre simulateur** | `tests/valoaim/test_fire.py` |
-| Protocole `valoaim.game.v2` | **implémenté, testé** | `tests/valoaim/test_game_protocol.py` |
+| Protocole `valoaim.game.v2` | **implémenté, testé** (session, `command_seq`, TTL, bot/entraînement) | `tests/valoaim/test_game_protocol.py` |
 | Simulateur de jeu | **fonctionnel** | `python -m valoaim serve-sim` |
 | Plugin Unreal | **source fournie, non compilée ni testée** | `unreal/ValoAimBridge` |
 | Statistiques / export | **implémentés, testés** | `tests/valoaim/test_metrics.py` |
@@ -91,8 +91,10 @@ contrat, **pas** le plugin Unreal.
 QT_QPA_PLATFORM=offscreen python -m pytest tests/valoaim -q
 ```
 
-134 tests réels : détection (modèle ONNX réel inclus), tracking, tête, ciblage,
-assistance, tir, protocole, simulateur, application, capture, métriques, GUI.
+200 tests v2 réels : détection (les tests de modèle réel s'exécutent quand
+`models/best.onnx` est fourni, sinon ils sont explicitement ignorés), tracking,
+tête, ciblage, assistance, tir, protocole (séquence/TTL), simulateur, application,
+capture, métriques, GUI, packaging et vérifications statiques du plugin Unreal.
 
 ## Ligne de commande
 

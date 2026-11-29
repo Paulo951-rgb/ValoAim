@@ -16,6 +16,13 @@ from valoaim.gui.theme import apply_theme  # noqa: E402
 from valoaim.settings import Settings, SettingsStore  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _isolate_model_search(tmp_path, monkeypatch):
+    import valoaim.detection.factory as factory
+
+    monkeypatch.setattr(factory, "model_search_dirs", lambda extra=None: [tmp_path])
+
+
 @pytest.fixture(scope="module")
 def app():
     application = QApplication.instance() or QApplication([])
@@ -33,7 +40,7 @@ def pump(app, seconds: float) -> None:
 def make_window(app, tmp_path, **kwargs):
     settings = Settings(
         capture_source="synthetic",
-        model_path=str(tmp_path / "missing.onnx"),
+        model_path="",
         analysis_fps=120,
         game_endpoint="",
         assist_enabled=False,

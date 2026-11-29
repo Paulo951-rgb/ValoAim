@@ -35,9 +35,9 @@ The export runs in a temporary directory, so it never overwrites a separate
 3. `./models/`;
 4. the repository `models/` directory.
 
-`.onnx` is preferred, then `.pt`. Class names come from ONNX metadata or the
-Ultralytics checkpoint; if neither is available, the eight Valorant classes are
-used.
+`.onnx` is preferred, then `.pt`. Class names come from a sidecar, ONNX metadata
+or the Ultralytics checkpoint. If none is available, the classes are reported as
+`class_0`, `class_1`, …; ValoAim never guesses the eight Valorant names.
 
 ## Licence
 

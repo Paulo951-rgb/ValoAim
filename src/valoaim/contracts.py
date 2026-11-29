@@ -181,6 +181,7 @@ class Detection:
     keypoints: tuple[Keypoint, ...] = ()
     native_actor_id: int | None = None
     is_enemy: bool | None = None
+    is_bot: bool | None = None
     alive: bool | None = None
     visible: bool | None = None
     distance_m: float | None = None
@@ -253,6 +254,7 @@ class Track:
     head: HeadEstimate | None = None
     native_actor_id: int | None = None
     is_enemy: bool | None = None
+    is_bot: bool | None = None
     alive: bool | None = None
     visible: bool | None = None
     distance_m: float | None = None
@@ -287,6 +289,8 @@ class TargetState:
     reason: str = ""
     class_name: str = ""
     native_actor_id: int | None = None
+    is_bot: bool | None = None
+    visible: bool | None = None
 
     def __post_init__(self) -> None:
         _finite("TargetState.t_capture", self.t_capture)
@@ -432,6 +436,7 @@ class RunState(str, enum.Enum):
 @dataclass(frozen=True, slots=True)
 class SessionStats:
     started_at: float
+    started_at_utc: str = ""
     duration_s: float = 0.0
     frames: int = 0
     detections: int = 0
@@ -443,9 +448,10 @@ class SessionStats:
     dropped_queue: int = 0
     errors: int = 0
 
-    def to_dict(self) -> dict[str, float | int]:
+    def to_dict(self) -> dict[str, float | int | str]:
         return {
             "started_at": self.started_at,
+            "started_at_utc": self.started_at_utc,
             "duration_s": round(self.duration_s, 3),
             "frames": self.frames,
             "detections": self.detections,

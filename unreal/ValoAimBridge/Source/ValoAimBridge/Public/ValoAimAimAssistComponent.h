@@ -35,6 +35,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim")
     float MaxDistanceMeters = 40.0f;
 
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+    float MinHeadConfidence = 0.5f;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim")
     float MaxStepDegrees = 1.5f;
 
@@ -51,6 +54,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim")
     bool bExternalControl = false;
 
+    /** A pending external correction is discarded after this delay without a new command. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ValoAim", meta = (ClampMin = "0.01", ClampMax = "1.0"))
+    float ExternalCommandTimeoutSeconds = 0.15f;
+
     UPROPERTY(BlueprintReadOnly, Category = "ValoAim")
     FString LastStatus = TEXT("idle");
 
@@ -62,7 +69,7 @@ public:
 
     /** Called by the local bridge after validating a valoaim.game.v2 aim request. */
     UFUNCTION(BlueprintCallable, Category = "ValoAim")
-    void ApplyExternalCorrection(float YawDegrees, float PitchDegrees);
+    void ApplyExternalCorrection(int32 TargetId, float YawDegrees, float PitchDegrees);
 
 private:
     float SmoothedYaw = 0.0f;
@@ -71,6 +78,8 @@ private:
     float PendingYaw = 0.0f;
     float PendingPitch = 0.0f;
     bool bHasPending = false;
+    int32 ExternalTargetId = INDEX_NONE;
+    double LastExternalCommandTime = -1000.0;
     bool SelectTarget(const TArray<FValoAimTargetData>& Targets, const FVector2D& Crosshair,
                       FValoAimTargetData& OutTarget) const;
     void ApplyCameraDelta(APlayerController* Controller, float YawDegrees, float PitchDegrees) const;

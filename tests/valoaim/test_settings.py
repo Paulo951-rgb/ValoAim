@@ -36,11 +36,25 @@ def test_invalid_values_are_rejected(field, value):
         Settings(**{field: value})
 
 
+def test_typed_settings_reject_wrong_types():
+    with pytest.raises(SettingsError):
+        Settings(allow_remote_game="false")  # type: ignore[arg-type]
+    with pytest.raises(SettingsError):
+        Settings(game_endpoint=123)  # type: ignore[arg-type]
+    with pytest.raises(SettingsError):
+        Settings(capture_region=["0", "0", "640", "360"])  # type: ignore[list-item]
+
+
 def test_remote_endpoint_requires_explicit_permission():
     with pytest.raises(SettingsError):
         Settings(game_endpoint="http://192.168.1.20:7777")
     settings = Settings(game_endpoint="http://192.168.1.20:7777", allow_remote_game=True)
     assert settings.allow_remote_game
+
+
+def test_ipv6_loopback_endpoint_is_accepted():
+    settings = Settings(game_endpoint="http://[::1]:7777")
+    assert settings.game_endpoint.endswith("7777")
 
 
 def test_capture_region_validation():

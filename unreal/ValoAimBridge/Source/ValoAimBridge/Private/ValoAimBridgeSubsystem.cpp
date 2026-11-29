@@ -1,42 +1,105 @@
 #include "ValoAimBridgeSubsystem.h"
 
 #include "Async/Async.h"
-#include "HAL/Event.h"
-#include "HAL/PlatformProcess.h"
-#include "Templates/Function.h"
-
+#include "Async/Future.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
-#include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "HttpPath.h"
 #include "HttpServerModule.h"
 #include "HttpServerRequest.h"
 #include "HttpServerResponse.h"
-#include "IHttpRouter.h"
 #include "Json.h"
+#include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
+#include "Templates/Function.h"
+
+#include <atomic>
 #include "ValoAimAimAssistComponent.h"
+#include "ValoAimProviderLookup.h"
 #include "ValoAimTargetProvider.h"
 
 namespace
 {
-    void RunOnGameThread(TFunction<void()> Function)
+    struct FGameThreadOutcome
+    {
+        bool bCompleted = false;
+        bool bOk = false;
+        bool bRefused = false;
+        FString Text;
+        FString Reason;
+    };
+
+    struct FGameThreadState
+    {
+        TPromise<FGameThreadOutcome> Promise;
+        FCriticalSection Lock;
+        bool bCompleted = false;
+    };
+
+    /**
+     * Run Work on the game thread with a bounded wait. The promise owns the
+     * result state, so a late game-thread task can never write to a dead stack
+     * frame after the HTTP timeout.
+     */
+    FGameThreadOutcome RunOnGameThread(TFunction<FGameThreadOutcome()> Work, double TimeoutSeconds)
     {
         if (IsInGameThread())
         {
-            Function();
-            return;
+            FGameThreadOutcome Outcome = Work();
+            Outcome.bCompleted = true;
+            return Outcome;
         }
-        FEvent* Done = FPlatformProcess::GetSynchEventFromPool();
-        AsyncTask(ENamedThreads::GameThread, [Function = MoveTemp(Function), Done]()
+
+        // TFunction (used by AsyncTask) requires a copyable callable. The lock
+        // makes the timeout and the game-thread work mutually exclusive: after
+        // the HTTP thread returns a timeout, no late aim/fire command can apply.
+        TSharedPtr<FGameThreadState> State = MakeShared<FGameThreadState>();
+        TFuture<FGameThreadOutcome> Future = State->Promise.GetFuture();
+        AsyncTask(ENamedThreads::GameThread,
+            [State, Work = MoveTemp(Work)]() mutable
+            {
+                FScopeLock Lock(&State->Lock);
+                if (State->bCompleted)
+                {
+                    return;
+                }
+                FGameThreadOutcome Outcome = Work();
+                Outcome.bCompleted = true;
+                State->bCompleted = true;
+                State->Promise.SetValue(MoveTemp(Outcome));
+            });
+
+        const FTimespan Timeout = FTimespan::FromSeconds(FMath::Max(0.01, TimeoutSeconds));
+        if (Future.WaitFor(Timeout))
         {
-            Function();
-            Done->Trigger();
-        });
-        Done->Wait(2000);
-        FPlatformProcess::ReturnSynchEventToPool(Done);
+            return Future.Get();
+        }
+
+        // If the game thread is still inside Work, wait for it rather than
+        // returning a timeout and letting the command land afterwards.
+        FScopeLock Lock(&State->Lock);
+        if (State->bCompleted)
+        {
+            return Future.Get();
+        }
+        FGameThreadOutcome TimedOut;
+        TimedOut.bCompleted = false;
+        TimedOut.bOk = false;
+        TimedOut.Reason = TEXT("game thread timeout");
+        State->bCompleted = true;
+        State->Promise.SetValue(TimedOut);
+        return TimedOut;
+    }
+
+    double WallClockSeconds()
+    {
+        const FDateTime Now = FDateTime::UtcNow();
+        return static_cast<double>(Now.ToUnixTimestamp()) +
+               static_cast<double>(Now.GetMillisecond()) / 1000.0;
     }
 
     FString HeaderValue(const FHttpServerRequest& Request, const FString& Name)
@@ -53,12 +116,15 @@ namespace
 
     bool ParseBody(const FHttpServerRequest& Request, TSharedPtr<FJsonObject>& OutJson)
     {
-        if (Request.Body.Num() == 0)
+        if (Request.Body.Num() == 0 || Request.Body.Num() > 64 * 1024)
         {
             return false;
         }
         FString Body;
-        FFileHelper::BufferToString(Body, Request.Body.GetData(), Request.Body.Num());
+        if (!FFileHelper::BufferToString(Body, Request.Body.GetData(), Request.Body.Num()))
+        {
+            return false;
+        }
         const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
         return FJsonSerializer::Deserialize(Reader, OutJson) && OutJson.IsValid();
     }
@@ -71,9 +137,20 @@ namespace
         return Out;
     }
 
-    FHttpServerResponse* JsonResponse(const FString& Body, int32 Code = 200)
+    TUniquePtr<FHttpServerResponse> JsonResponse(const FString& Body, EHttpServerResponseCodes Code)
     {
-        return FHttpServerResponse::Create(Body, TEXT("application/json"), Code);
+        TUniquePtr<FHttpServerResponse> Response =
+            FHttpServerResponse::Create(Body, TEXT("application/json"));
+        if (Response.IsValid())
+        {
+            Response->Code = Code;
+        }
+        return Response;
+    }
+
+    void SendJson(const FHttpResultCallback& OnComplete, const FString& Body, EHttpServerResponseCodes Code)
+    {
+        OnComplete(JsonResponse(Body, Code));
     }
 
     TArray<TSharedPtr<FJsonValue>> Vector2Json(const FVector2D& Value)
@@ -100,6 +177,15 @@ void UValoAimBridgeSubsystem::Deinitialize()
     Super::Deinitialize();
 }
 
+void UValoAimBridgeSubsystem::ResetSessionState()
+{
+    Sequence = 0;
+    LastCommandSeq = 0;
+    FireCount = 0;
+    LastFireTime = -1000.0;
+    AimTimes.Reset();
+}
+
 void UValoAimBridgeSubsystem::StartBridge()
 {
     if (Router.IsValid())
@@ -111,38 +197,81 @@ void UValoAimBridgeSubsystem::StartBridge()
         UE_LOG(LogTemp, Error, TEXT("ValoAim bridge: token is required but empty; bridge not started"));
         return;
     }
+    if (Port < 1 || Port > 65535)
+    {
+        UE_LOG(LogTemp, Error, TEXT("ValoAim bridge: invalid port %d"), Port);
+        return;
+    }
+    // Get() loads the HTTPServer module on first use; StartBridge runs on the
+    // game thread (Initialize or a Blueprint call).
     FHttpServerModule& Module = FHttpServerModule::Get();
-    Router = Module.GetHttpRouter(Port);
+    Router = Module.GetHttpRouter(static_cast<uint32>(Port));
     if (!Router.IsValid())
     {
         UE_LOG(LogTemp, Error, TEXT("ValoAim bridge: cannot bind 127.0.0.1:%d"), Port);
         return;
     }
+
+    ResetSessionState();
     SessionId = FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(16);
-    Router->BindRoute(FHttpPath(TEXT("/valoaim/v2/hello")), EHttpServerRequestVerbs::VERB_GET,
-        FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleHello));
-    Router->BindRoute(FHttpPath(TEXT("/valoaim/v2/state")), EHttpServerRequestVerbs::VERB_GET,
-        FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleState));
-    Router->BindRoute(FHttpPath(TEXT("/valoaim/v2/aim")), EHttpServerRequestVerbs::VERB_POST,
-        FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleAim));
-    Router->BindRoute(FHttpPath(TEXT("/valoaim/v2/fire")), EHttpServerRequestVerbs::VERB_POST,
-        FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleFire));
-    Router->BindRoute(FHttpPath(TEXT("/valoaim/v2/health")), EHttpServerRequestVerbs::VERB_GET,
-        FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleHealth));
-    // FHttpServerModule binds using the project's HttpServer.Listeners config.
+
+    auto Bind = [this](const TCHAR* Path, EHttpServerRequestVerbs Verb, FHttpRequestHandler Handler)
+    {
+        FHttpRouteHandle Handle = Router->BindRoute(FHttpPath(FString(Path)), Verb, MoveTemp(Handler));
+        if (Handle.IsValid())
+        {
+            RouteHandles.Add(Handle);
+        }
+        return Handle.IsValid();
+    };
+
+    const bool bBound =
+        Bind(TEXT("/valoaim/v2/hello"), EHttpServerRequestVerbs::VERB_GET,
+            FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleHello)) &&
+        Bind(TEXT("/valoaim/v2/state"), EHttpServerRequestVerbs::VERB_GET,
+            FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleState)) &&
+        Bind(TEXT("/valoaim/v2/aim"), EHttpServerRequestVerbs::VERB_POST,
+            FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleAim)) &&
+        Bind(TEXT("/valoaim/v2/fire"), EHttpServerRequestVerbs::VERB_POST,
+            FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleFire)) &&
+        Bind(TEXT("/valoaim/v2/health"), EHttpServerRequestVerbs::VERB_GET,
+            FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleHealth));
+
+    if (!bBound)
+    {
+        UE_LOG(LogTemp, Error, TEXT("ValoAim bridge: failed to bind one or more routes"));
+        StopBridge();
+        return;
+    }
+
+    // FHttpServerModule binds using the project's HTTPServer.Listeners config.
     // Set it to 127.0.0.1:<Port>; this module cannot override the bind address.
     Module.StartAllListeners();
-    UE_LOG(LogTemp, Log, TEXT("ValoAim bridge requested on 127.0.0.1:%d (verify HttpServer.Listeners)"), Port);
+    UE_LOG(LogTemp, Log, TEXT("ValoAim bridge requested on 127.0.0.1:%d (verify HTTPServer.Listeners)"), Port);
 }
 
 void UValoAimBridgeSubsystem::StopBridge()
 {
     if (Router.IsValid())
     {
-        FHttpServerModule::Get().StopAllListeners();
+        for (const FHttpRouteHandle& Handle : RouteHandles)
+        {
+            if (Handle.IsValid())
+            {
+                Router->UnbindRoute(Handle);
+            }
+        }
+        // StopAllListeners is the only public stop API. If another plugin shares
+        // the HTTPServer module, it must restart its listener after this stops.
+        if (FHttpServerModule::IsAvailable())
+        {
+            FHttpServerModule::Get().StopAllListeners();
+        }
         Router.Reset();
     }
-    AimTimes.Reset();
+    RouteHandles.Reset();
+    SessionId.Empty();
+    ResetSessionState();
 }
 
 bool UValoAimBridgeSubsystem::ValidateAuth(const FHttpServerRequest& Request) const
@@ -162,35 +291,10 @@ bool UValoAimBridgeSubsystem::ValidateSession(const FHttpServerRequest& Request)
 UObject* UValoAimBridgeSubsystem::FindProviderObject() const
 {
     UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
-    if (!World)
-    {
-        return nullptr;
-    }
-    if (APlayerController* Controller = World->GetFirstPlayerController())
-    {
-        if (Controller->GetClass()->ImplementsInterface(UValoAimTargetProvider::StaticClass()))
-        {
-            return Controller;
-        }
-        if (APawn* Pawn = Controller->GetPawn())
-        {
-            if (Pawn->GetClass()->ImplementsInterface(UValoAimTargetProvider::StaticClass()))
-            {
-                return Pawn;
-            }
-        }
-    }
-    if (AGameModeBase* GameMode = World->GetAuthGameMode())
-    {
-        if (GameMode->GetClass()->ImplementsInterface(UValoAimTargetProvider::StaticClass()))
-        {
-            return GameMode;
-        }
-    }
-    return nullptr;
+    return FindValoAimProvider(World);
 }
 
-FString UValoAimBridgeSubsystem::BuildHelloJson()
+bool UValoAimBridgeSubsystem::BuildHelloJson(FString& OutBody, FString& OutReason)
 {
     bool bActive = false;
     bool bAuthorized = false;
@@ -199,45 +303,81 @@ FString UValoAimBridgeSubsystem::BuildHelloJson()
         bActive = IValoAimTargetProvider::Execute_IsTrainingRangeActive(Provider);
         bAuthorized = IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(Provider);
     }
+
     TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
     Root->SetStringField(TEXT("protocol"), TEXT("valoaim.game.v2"));
     Root->SetNumberField(TEXT("protocol_version"), 2);
-    Root->SetStringField(TEXT("game_version"), TEXT("unreal-bridge-2.0"));
+    Root->SetStringField(TEXT("game_version"), TEXT("unreal-bridge-2.1"));
     Root->SetStringField(TEXT("session_id"), SessionId);
-    Root->SetNumberField(TEXT("server_time"), FPlatformTime::Seconds());
+    Root->SetNumberField(TEXT("server_time"), WallClockSeconds());
     Root->SetBoolField(TEXT("training_mode"), bActive);
     Root->SetBoolField(TEXT("training_authorized"), bAuthorized);
     Root->SetStringField(TEXT("game_name"), TEXT("Unreal training range"));
+    Root->SetNumberField(TEXT("last_command_seq"), LastCommandSeq);
+
     TArray<TSharedPtr<FJsonValue>> Capabilities;
     Capabilities.Add(MakeShared<FJsonValueString>(TEXT("state")));
     Capabilities.Add(MakeShared<FJsonValueString>(TEXT("aim")));
     Capabilities.Add(MakeShared<FJsonValueString>(TEXT("fire")));
     Capabilities.Add(MakeShared<FJsonValueString>(TEXT("head_projection")));
+    Capabilities.Add(MakeShared<FJsonValueString>(TEXT("head_authoritative")));
     Capabilities.Add(MakeShared<FJsonValueString>(TEXT("visibility")));
+    Capabilities.Add(MakeShared<FJsonValueString>(TEXT("bot_filter")));
+    Capabilities.Add(MakeShared<FJsonValueString>(TEXT("command_envelope")));
     Root->SetArrayField(TEXT("capabilities"), Capabilities);
-    return Serialize(Root);
+
+    OutBody = Serialize(Root);
+    OutReason = TEXT("ok");
+    return true;
 }
 
-FString UValoAimBridgeSubsystem::BuildStateJson()
+bool UValoAimBridgeSubsystem::BuildStateJson(FString& OutBody, FString& OutReason)
 {
     UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
     UObject* Provider = FindProviderObject();
-    TArray<FValoAimTargetData> Targets;
-    FValoAimCameraData Camera;
-    bool bActive = false;
-    bool bAuthorized = false;
-    if (Provider)
+    if (!Provider)
     {
-        IValoAimTargetProvider::Execute_GetValoAimTargets(Provider, Targets);
-        Camera = IValoAimTargetProvider::Execute_GetValoAimCamera(Provider);
-        bActive = IValoAimTargetProvider::Execute_IsTrainingRangeActive(Provider);
-        bAuthorized = IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(Provider);
+        OutReason = TEXT("no IValoAimTargetProvider");
+        return false;
     }
+
+    TArray<FValoAimTargetData> Targets;
+    IValoAimTargetProvider::Execute_GetValoAimTargets(Provider, Targets);
+    FValoAimCameraData Camera = IValoAimTargetProvider::Execute_GetValoAimCamera(Provider);
+    if (Camera.Width <= 0 || Camera.Height <= 0)
+    {
+        OutReason = TEXT("provider returned an invalid camera viewport");
+        return false;
+    }
+    if (!(Camera.HorizontalFovDegrees > 1.0f && Camera.HorizontalFovDegrees < 179.0f))
+    {
+        OutReason = TEXT("provider returned an invalid horizontal FOV");
+        return false;
+    }
+    if (Camera.VerticalFovDegrees > 0.0f &&
+        !(Camera.VerticalFovDegrees > 1.0f && Camera.VerticalFovDegrees < 179.0f))
+    {
+        OutReason = TEXT("provider returned an invalid vertical FOV");
+        return false;
+    }
+    if (!FMath::IsFinite(Camera.Crosshair.X) || !FMath::IsFinite(Camera.Crosshair.Y) ||
+        Camera.Crosshair.IsNearlyZero() ||
+        Camera.Crosshair.X < 0.0f || Camera.Crosshair.X >= Camera.Width ||
+        Camera.Crosshair.Y < 0.0f || Camera.Crosshair.Y >= Camera.Height)
+    {
+        OutReason = TEXT("provider returned a crosshair outside the viewport");
+        return false;
+    }
+
+    const bool bActive = IValoAimTargetProvider::Execute_IsTrainingRangeActive(Provider);
+    const bool bAuthorized = IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(Provider);
+    const FValoAimPlayerState PlayerState =
+        IValoAimTargetProvider::Execute_GetValoAimPlayerState(Provider);
 
     TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
     Root->SetStringField(TEXT("session_id"), SessionId);
     Root->SetNumberField(TEXT("seq"), ++Sequence);
-    Root->SetNumberField(TEXT("timestamp"), FPlatformTime::Seconds());
+    Root->SetNumberField(TEXT("timestamp"), WallClockSeconds());
     Root->SetStringField(TEXT("map_name"), World ? World->GetMapName() : TEXT(""));
     Root->SetStringField(TEXT("game_name"), TEXT("Unreal training range"));
 
@@ -245,25 +385,31 @@ FString UValoAimBridgeSubsystem::BuildStateJson()
     CameraJson->SetNumberField(TEXT("width"), Camera.Width);
     CameraJson->SetNumberField(TEXT("height"), Camera.Height);
     CameraJson->SetNumberField(TEXT("fov_h_deg"), Camera.HorizontalFovDegrees);
-    CameraJson->SetNumberField(TEXT("fov_v_deg"), Camera.VerticalFovDegrees);
+    if (Camera.VerticalFovDegrees > 0.0f)
+    {
+        CameraJson->SetNumberField(TEXT("fov_v_deg"), Camera.VerticalFovDegrees);
+    }
+    else
+    {
+        CameraJson->SetField(TEXT("fov_v_deg"), MakeShared<FJsonValueNull>());
+    }
     CameraJson->SetArrayField(TEXT("crosshair"), Vector2Json(Camera.Crosshair));
     Root->SetObjectField(TEXT("camera"), CameraJson);
 
     TSharedPtr<FJsonObject> PlayerJson = MakeShared<FJsonObject>();
-    bool bAlive = true;
-    bool bCanFire = true;
+    bool bCanFire = false;
     bool bReloading = false;
-    int32 Ammo = 30;
+    int32 Ammo = 0;
     if (World)
     {
         if (APlayerController* Controller = World->GetFirstPlayerController())
         {
             if (APawn* Pawn = Controller->GetPawn())
             {
-                bAlive = IsValid(Pawn);
                 if (Pawn->GetClass()->ImplementsInterface(UValoAimWeaponUser::StaticClass()))
                 {
-                    const FValoAimWeaponState Weapon = IValoAimWeaponUser::Execute_GetValoAimWeaponState(Pawn);
+                    const FValoAimWeaponState Weapon =
+                        IValoAimWeaponUser::Execute_GetValoAimWeaponState(Pawn);
                     bCanFire = Weapon.bCanFire;
                     bReloading = Weapon.bReloading;
                     Ammo = Weapon.Ammo;
@@ -271,8 +417,8 @@ FString UValoAimBridgeSubsystem::BuildStateJson()
             }
         }
     }
-    PlayerJson->SetBoolField(TEXT("alive"), bAlive);
-    PlayerJson->SetStringField(TEXT("team"), TEXT("blue"));
+    PlayerJson->SetBoolField(TEXT("alive"), PlayerState.bAlive);
+    PlayerJson->SetStringField(TEXT("team"), PlayerState.Team);
     PlayerJson->SetBoolField(TEXT("can_fire"), bCanFire);
     PlayerJson->SetBoolField(TEXT("reloading"), bReloading);
     PlayerJson->SetNumberField(TEXT("ammo"), Ammo);
@@ -284,8 +430,34 @@ FString UValoAimBridgeSubsystem::BuildStateJson()
     Root->SetObjectField(TEXT("training"), TrainingJson);
 
     TArray<TSharedPtr<FJsonValue>> Actors;
+    TSet<int32> SeenActorIds;
     for (const FValoAimTargetData& Target : Targets)
     {
+        if (Target.ActorId == INDEX_NONE || SeenActorIds.Contains(Target.ActorId) ||
+            !FMath::IsFinite(Target.ScreenBoxOrigin.X) || !FMath::IsFinite(Target.ScreenBoxOrigin.Y) ||
+            !FMath::IsFinite(Target.ScreenBoxSize.X) || !FMath::IsFinite(Target.ScreenBoxSize.Y) ||
+            Target.ScreenBoxSize.X <= 0.0f || Target.ScreenBoxSize.Y <= 0.0f)
+        {
+            continue;
+        }
+        if (!FMath::IsFinite(Target.HeadConfidence) ||
+            Target.HeadConfidence < 0.0f || Target.HeadConfidence > 1.0f ||
+            !FMath::IsFinite(Target.HeadScreen.X) || !FMath::IsFinite(Target.HeadScreen.Y))
+        {
+            continue;
+        }
+        if (Target.bHasDistance &&
+            (!FMath::IsFinite(Target.DistanceMeters) || Target.DistanceMeters < 0.0f))
+        {
+            continue;
+        }
+        if (Target.HeadConfidence > 0.0f &&
+            (Target.HeadScreen.X < 0.0f || Target.HeadScreen.Y < 0.0f ||
+             Target.HeadScreen.X >= Camera.Width || Target.HeadScreen.Y >= Camera.Height))
+        {
+            continue;
+        }
+        SeenActorIds.Add(Target.ActorId);
         TSharedPtr<FJsonObject> Actor = MakeShared<FJsonObject>();
         Actor->SetNumberField(TEXT("actor_id"), Target.ActorId);
         Actor->SetStringField(TEXT("class_name"), Target.CharacterName.ToLower());
@@ -302,14 +474,25 @@ FString UValoAimBridgeSubsystem::BuildStateJson()
         Actor->SetArrayField(TEXT("screen_box"), Box);
         Actor->SetArrayField(TEXT("head_screen"), Vector2Json(Target.HeadScreen));
         Actor->SetNumberField(TEXT("head_confidence"), Target.HeadConfidence);
-        Actor->SetNumberField(TEXT("distance_m"), Target.DistanceMeters);
+        Actor->SetBoolField(TEXT("head_authoritative"), Target.bHeadAuthoritative);
+        if (Target.bHasDistance)
+        {
+            Actor->SetNumberField(TEXT("distance_m"), Target.DistanceMeters);
+        }
+        else
+        {
+            Actor->SetField(TEXT("distance_m"), MakeShared<FJsonValueNull>());
+        }
         Actors.Add(MakeShared<FJsonValueObject>(Actor));
     }
     Root->SetArrayField(TEXT("actors"), Actors);
-    return Serialize(Root);
+
+    OutBody = Serialize(Root);
+    OutReason = TEXT("ok");
+    return true;
 }
 
-bool UValoAimBridgeSubsystem::FindTarget(int32 ActorId, bool& bOutAlive, bool& bOutEnemy, bool& bOutVisible) const
+bool UValoAimBridgeSubsystem::FindTarget(int32 ActorId, FValoAimTargetData& OutTarget) const
 {
     UObject* Provider = FindProviderObject();
     if (!Provider)
@@ -322,39 +505,75 @@ bool UValoAimBridgeSubsystem::FindTarget(int32 ActorId, bool& bOutAlive, bool& b
     {
         if (Target.ActorId == ActorId)
         {
-            bOutAlive = Target.bAlive;
-            bOutEnemy = Target.bIsEnemy;
-            bOutVisible = Target.bVisible;
+            OutTarget = Target;
             return true;
         }
     }
     return false;
 }
 
-bool UValoAimBridgeSubsystem::ApplyAim(int32 ActorId, float Yaw, float Pitch, FString& OutReason)
+bool UValoAimBridgeSubsystem::ValidateCommand(int32 CommandSeq, double Timestamp, double TtlMs,
+                                              FString& OutReason)
+{
+    if (CommandSeq < 1)
+    {
+        OutReason = TEXT("invalid command sequence");
+        return false;
+    }
+    if (CommandSeq <= LastCommandSeq)
+    {
+        OutReason = TEXT("duplicate or out-of-order command");
+        return false;
+    }
+    if (!FMath::IsFinite(Timestamp) || !FMath::IsFinite(TtlMs))
+    {
+        OutReason = TEXT("non-finite command timestamp");
+        return false;
+    }
+    if (TtlMs < 1.0 || TtlMs > 2000.0)
+    {
+        OutReason = TEXT("invalid command TTL");
+        return false;
+    }
+    const double AgeSeconds = WallClockSeconds() - Timestamp;
+    if (AgeSeconds < -0.5 || AgeSeconds > TtlMs / 1000.0)
+    {
+        OutReason = TEXT("command expired");
+        return false;
+    }
+    LastCommandSeq = CommandSeq;
+    return true;
+}
+
+bool UValoAimBridgeSubsystem::ApplyAim(int32 ActorId, int32 CommandSeq, double Timestamp, double TtlMs,
+                                       float Yaw, float Pitch, FString& OutReason)
 {
     UObject* Provider = FindProviderObject();
-    if (!Provider || !IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(Provider))
+    if (!Provider ||
+        !IValoAimTargetProvider::Execute_IsTrainingRangeActive(Provider) ||
+        !IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(Provider))
     {
-        OutReason = TEXT("training not authorized");
+        OutReason = TEXT("training not active or not authorized");
         return false;
     }
-    bool bAlive = false;
-    bool bEnemy = false;
-    bool bVisible = false;
-    if (!FindTarget(ActorId, bAlive, bEnemy, bVisible) || !bAlive || !bEnemy || !bVisible)
+    if (!ValidateCommand(CommandSeq, Timestamp, TtlMs, OutReason))
     {
-        OutReason = TEXT("target is invalid");
         return false;
     }
-    const double Now = FPlatformTime::Seconds();
-    AimTimes.RemoveAll([Now](double Time) { return Now - Time > 1.0; });
-    if (AimTimes.Num() >= MaxAimRequestsPerSecond)
+    if (!FMath::IsFinite(Yaw) || !FMath::IsFinite(Pitch) ||
+        FMath::Abs(Yaw) > MaxCommandDegrees || FMath::Abs(Pitch) > MaxCommandDegrees)
     {
-        OutReason = TEXT("rate limit");
+        OutReason = TEXT("invalid correction amplitude");
         return false;
     }
-    AimTimes.Add(Now);
+
+    FValoAimTargetData Target;
+    if (!FindTarget(ActorId, Target) || !Target.IsUsableForAssist() ||
+        Target.HeadConfidence < MinHeadConfidence || Target.DistanceMeters > MaxAimDistanceMeters)
+    {
+        OutReason = TEXT("target is not a valid visible bot");
+        return false;
+    }
 
     UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
     APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
@@ -364,36 +583,62 @@ bool UValoAimBridgeSubsystem::ApplyAim(int32 ActorId, float Yaw, float Pitch, FS
         return false;
     }
     UValoAimAimAssistComponent* Assist = Controller->FindComponentByClass<UValoAimAimAssistComponent>();
-    if (!Assist)
+    if (!Assist || !Assist->bEnabled)
     {
-        OutReason = TEXT("no aim assist component");
+        OutReason = TEXT("aim assist component is missing or disabled");
         return false;
     }
+
+    const double Now = FPlatformTime::Seconds();
+    AimTimes.RemoveAll([Now](double Time) { return Now - Time > 1.0; });
+    if (AimTimes.Num() >= FMath::Max(1, MaxAimRequestsPerSecond))
+    {
+        OutReason = TEXT("rate limit");
+        return false;
+    }
+    AimTimes.Add(Now);
+
     Assist->bExternalControl = true;
     Assist->ApplyExternalCorrection(
-        FMath::Clamp(Yaw, -MaxDegreesPerTick, MaxDegreesPerTick),
-        FMath::Clamp(Pitch, -MaxDegreesPerTick, MaxDegreesPerTick));
+        ActorId,
+        FMath::Clamp(static_cast<float>(Yaw), -MaxDegreesPerTick, MaxDegreesPerTick),
+        FMath::Clamp(static_cast<float>(Pitch), -MaxDegreesPerTick, MaxDegreesPerTick));
     OutReason = TEXT("ok");
     return true;
 }
 
-bool UValoAimBridgeSubsystem::ApplyFire(int32 ActorId, FString& OutReason, bool& bOutRefused)
+bool UValoAimBridgeSubsystem::ApplyFire(int32 ActorId, int32 CommandSeq, double Timestamp, double TtlMs,
+                                        FString& OutReason, bool& bOutRefused)
 {
     bOutRefused = true;
     UObject* Provider = FindProviderObject();
-    if (!Provider || !IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(Provider))
+    if (!Provider ||
+        !IValoAimTargetProvider::Execute_IsTrainingRangeActive(Provider) ||
+        !IValoAimTargetProvider::Execute_IsTrainingRangeAuthorized(Provider))
     {
-        OutReason = TEXT("training not authorized");
+        OutReason = TEXT("training not active or not authorized");
         return false;
     }
-    bool bAlive = false;
-    bool bEnemy = false;
-    bool bVisible = false;
-    if (!FindTarget(ActorId, bAlive, bEnemy, bVisible) || !bAlive || !bEnemy || !bVisible)
+    if (!ValidateCommand(CommandSeq, Timestamp, TtlMs, OutReason))
     {
-        OutReason = TEXT("target is invalid");
         return false;
     }
+
+    FValoAimTargetData Target;
+    if (!FindTarget(ActorId, Target) || !Target.IsUsableForAssist() ||
+        Target.HeadConfidence < MinHeadConfidence || Target.DistanceMeters > MaxFireDistanceMeters)
+    {
+        OutReason = TEXT("target is not a valid visible bot");
+        return false;
+    }
+    const FValoAimPlayerState PlayerState =
+        IValoAimTargetProvider::Execute_GetValoAimPlayerState(Provider);
+    if (!PlayerState.bAlive)
+    {
+        OutReason = TEXT("player is not alive");
+        return false;
+    }
+
     UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
     APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
     APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
@@ -402,9 +647,27 @@ bool UValoAimBridgeSubsystem::ApplyFire(int32 ActorId, FString& OutReason, bool&
         OutReason = TEXT("no weapon user");
         return false;
     }
+    const FValoAimWeaponState Weapon = IValoAimWeaponUser::Execute_GetValoAimWeaponState(Pawn);
+    if (!Weapon.bCanFire || Weapon.bReloading || Weapon.Ammo <= 0)
+    {
+        OutReason = TEXT("weapon cannot fire");
+        return false;
+    }
+
+    const double Now = FPlatformTime::Seconds();
+    const double Interval = FMath::Max(static_cast<double>(MinFireIntervalSeconds),
+                                       static_cast<double>(Weapon.SecondsBetweenShots));
+    if (Now - LastFireTime < Interval)
+    {
+        bOutRefused = false;
+        OutReason = TEXT("cooldown");
+        return false;
+    }
+
     bOutRefused = false;
     if (IValoAimWeaponUser::Execute_TryValoAimFire(Pawn))
     {
+        LastFireTime = Now;
         ++FireCount;
         OutReason = TEXT("ok");
         return true;
@@ -413,123 +676,328 @@ bool UValoAimBridgeSubsystem::ApplyFire(int32 ActorId, FString& OutReason, bool&
     return false;
 }
 
-bool UValoAimBridgeSubsystem::HandleHello(const FHttpServerRequest& Request, const FHttpServerResponse*& OutResponse)
+bool UValoAimBridgeSubsystem::HandleHello(const FHttpServerRequest& Request,
+                                          const FHttpResultCallback& OnComplete)
 {
     if (!ValidateAuth(Request))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"unauthorized\"}"), 401);
+        SendJson(OnComplete, TEXT("{\"error\":\"unauthorized\"}"), EHttpServerResponseCodes::Unauthorized);
         return true;
     }
-    OutResponse = JsonResponse(BuildHelloJson());
+
+    const TWeakObjectPtr<UValoAimBridgeSubsystem> WeakThis(this);
+    const FGameThreadOutcome Outcome = RunOnGameThread([WeakThis]()
+    {
+        FGameThreadOutcome Result;
+        UValoAimBridgeSubsystem* Self = WeakThis.Get();
+        if (!Self)
+        {
+            Result.Reason = TEXT("bridge stopped");
+            return Result;
+        }
+        FString Body;
+        FString Reason;
+        if (!Self->BuildHelloJson(Body, Reason))
+        {
+            Result.Reason = Reason;
+            return Result;
+        }
+        Result.bOk = true;
+        Result.Text = MoveTemp(Body);
+        Result.Reason = TEXT("ok");
+        return Result;
+    }, GameThreadTimeoutSeconds);
+
+    if (!Outcome.bCompleted)
+    {
+        SendJson(OnComplete, TEXT("{\"error\":\"game thread timeout\"}"),
+                 EHttpServerResponseCodes::ServiceUnavailable);
+        return true;
+    }
+    if (!Outcome.bOk)
+    {
+        SendJson(OnComplete, FString::Printf(TEXT("{\"error\":\"%s\"}"), *Outcome.Reason),
+                 EHttpServerResponseCodes::ServiceUnavailable);
+        return true;
+    }
+    SendJson(OnComplete, Outcome.Text, EHttpServerResponseCodes::Ok);
     return true;
 }
 
-bool UValoAimBridgeSubsystem::HandleState(const FHttpServerRequest& Request, const FHttpServerResponse*& OutResponse)
+bool UValoAimBridgeSubsystem::HandleState(const FHttpServerRequest& Request,
+                                          const FHttpResultCallback& OnComplete)
 {
     if (!ValidateAuth(Request))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"unauthorized\"}"), 401);
+        SendJson(OnComplete, TEXT("{\"error\":\"unauthorized\"}"), EHttpServerResponseCodes::Unauthorized);
         return true;
     }
     if (!ValidateSession(Request))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"unknown session\"}"), 409);
+        SendJson(OnComplete, TEXT("{\"error\":\"unknown session\"}"), EHttpServerResponseCodes::Conflict);
         return true;
     }
-    FString Body;
-    RunOnGameThread([this, &Body]() { Body = BuildStateJson(); });
-    OutResponse = JsonResponse(Body);
-    return true;
-}
 
-bool UValoAimBridgeSubsystem::HandleHealth(const FHttpServerRequest& Request, const FHttpServerResponse*& OutResponse)
-{
-    bool bActive = false;
-    if (UObject* Provider = FindProviderObject())
+    const TWeakObjectPtr<UValoAimBridgeSubsystem> WeakThis(this);
+    const FGameThreadOutcome Outcome = RunOnGameThread([WeakThis]()
     {
-        bActive = IValoAimTargetProvider::Execute_IsTrainingRangeActive(Provider);
+        FGameThreadOutcome Result;
+        UValoAimBridgeSubsystem* Self = WeakThis.Get();
+        if (!Self)
+        {
+            Result.Reason = TEXT("bridge stopped");
+            return Result;
+        }
+        FString Body;
+        FString Reason;
+        if (!Self->BuildStateJson(Body, Reason))
+        {
+            Result.Reason = Reason;
+            return Result;
+        }
+        Result.bOk = true;
+        Result.Text = MoveTemp(Body);
+        Result.Reason = TEXT("ok");
+        return Result;
+    }, GameThreadTimeoutSeconds);
+
+    if (!Outcome.bCompleted)
+    {
+        SendJson(OnComplete, TEXT("{\"error\":\"game thread timeout\"}"),
+                 EHttpServerResponseCodes::ServiceUnavailable);
+        return true;
     }
-    OutResponse = JsonResponse(FString::Printf(
-        TEXT("{\"ok\":true,\"game\":\"Unreal training range\",\"training\":%s}"),
-        bActive ? TEXT("true") : TEXT("false")));
+    if (!Outcome.bOk)
+    {
+        SendJson(OnComplete, FString::Printf(TEXT("{\"error\":\"%s\"}"), *Outcome.Reason),
+                 EHttpServerResponseCodes::ServiceUnavailable);
+        return true;
+    }
+    SendJson(OnComplete, Outcome.Text, EHttpServerResponseCodes::Ok);
     return true;
 }
 
-bool UValoAimBridgeSubsystem::HandleAim(const FHttpServerRequest& Request, const FHttpServerResponse*& OutResponse)
+bool UValoAimBridgeSubsystem::HandleAim(const FHttpServerRequest& Request,
+                                        const FHttpResultCallback& OnComplete)
 {
     if (!ValidateAuth(Request))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"unauthorized\"}"), 401);
+        SendJson(OnComplete, TEXT("{\"error\":\"unauthorized\"}"), EHttpServerResponseCodes::Unauthorized);
         return true;
     }
     if (!ValidateSession(Request))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"unknown session\"}"), 409);
+        SendJson(OnComplete, TEXT("{\"error\":\"unknown session\"}"), EHttpServerResponseCodes::Conflict);
         return true;
     }
+
     TSharedPtr<FJsonObject> Json;
     if (!ParseBody(Request, Json))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"invalid JSON\"}"), 400);
+        SendJson(OnComplete, TEXT("{\"error\":\"invalid JSON\"}"), EHttpServerResponseCodes::BadRequest);
         return true;
     }
-    const int32 TargetId = Json->GetIntegerField(TEXT("target_id"));
-    const double Yaw = Json->GetNumberField(TEXT("dx_deg"));
-    const double Pitch = Json->GetNumberField(TEXT("dy_deg"));
-    if (!FMath::IsFinite(Yaw) || !FMath::IsFinite(Pitch))
+
+    FString BodySession;
+    int32 TargetId = INDEX_NONE;
+    int32 CommandSeq = 0;
+    double Timestamp = 0.0;
+    double TtlMs = 0.0;
+    double Yaw = 0.0;
+    double Pitch = 0.0;
+    if (!Json->TryGetStringField(TEXT("session_id"), BodySession) ||
+        !Json->TryGetNumberField(TEXT("target_id"), TargetId) ||
+        !Json->TryGetNumberField(TEXT("command_seq"), CommandSeq) ||
+        !Json->TryGetNumberField(TEXT("timestamp"), Timestamp) ||
+        !Json->TryGetNumberField(TEXT("ttl_ms"), TtlMs) ||
+        !Json->TryGetNumberField(TEXT("dx_deg"), Yaw) ||
+        !Json->TryGetNumberField(TEXT("dy_deg"), Pitch))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"non-finite correction\"}"), 400);
+        SendJson(OnComplete, TEXT("{\"error\":\"missing or invalid field\"}"),
+                 EHttpServerResponseCodes::BadRequest);
         return true;
     }
-    FString Reason;
-    bool bApplied = false;
-    RunOnGameThread([this, TargetId, Yaw, Pitch, &bApplied, &Reason]()
+    if (BodySession != HeaderValue(Request, TEXT("X-ValoAim-Session")))
     {
-        bApplied = ApplyAim(TargetId, static_cast<float>(Yaw), static_cast<float>(Pitch), Reason);
-    });
-    if (!bApplied)
-    {
-        const int32 Code = Reason == TEXT("rate limit") ? 429 : 403;
-        OutResponse = JsonResponse(FString::Printf(TEXT("{\"error\":\"%s\"}"), *Reason), Code);
+        SendJson(OnComplete, TEXT("{\"error\":\"body session mismatch\"}"),
+                 EHttpServerResponseCodes::Conflict);
         return true;
     }
-    OutResponse = JsonResponse(FString::Printf(TEXT("{\"applied\":true,\"reason\":\"ok\",\"seq\":%d}"), Sequence));
+    if (!FMath::IsFinite(Yaw) || !FMath::IsFinite(Pitch) ||
+        FMath::Abs(Yaw) > MaxCommandDegrees || FMath::Abs(Pitch) > MaxCommandDegrees)
+    {
+        SendJson(OnComplete, TEXT("{\"error\":\"non-finite or excessive correction\"}"),
+                 EHttpServerResponseCodes::BadRequest);
+        return true;
+    }
+    if (TtlMs < 1.0 || TtlMs > 2000.0)
+    {
+        SendJson(OnComplete, TEXT("{\"error\":\"invalid ttl_ms\"}"),
+                 EHttpServerResponseCodes::BadRequest);
+        return true;
+    }
+
+    const TWeakObjectPtr<UValoAimBridgeSubsystem> WeakThis(this);
+    const FGameThreadOutcome Outcome = RunOnGameThread(
+        [WeakThis, TargetId, CommandSeq, Timestamp, TtlMs, Yaw, Pitch]()
+        {
+            FGameThreadOutcome Result;
+            UValoAimBridgeSubsystem* Self = WeakThis.Get();
+            if (!Self)
+            {
+                Result.Reason = TEXT("bridge stopped");
+                Result.bRefused = true;
+                return Result;
+            }
+            FString Reason;
+            Result.bOk = Self->ApplyAim(TargetId, CommandSeq, Timestamp, TtlMs,
+                                        static_cast<float>(Yaw), static_cast<float>(Pitch), Reason);
+            Result.bRefused = !Result.bOk;
+            Result.Reason = Reason;
+            return Result;
+        }, GameThreadTimeoutSeconds);
+
+    if (!Outcome.bCompleted)
+    {
+        SendJson(OnComplete, TEXT("{\"error\":\"game thread timeout\"}"),
+                 EHttpServerResponseCodes::ServiceUnavailable);
+        return true;
+    }
+    if (!Outcome.bOk)
+    {
+        const EHttpServerResponseCodes Code = Outcome.Reason == TEXT("rate limit")
+            ? EHttpServerResponseCodes::TooManyRequests
+            : EHttpServerResponseCodes::Forbidden;
+        SendJson(OnComplete, FString::Printf(TEXT("{\"error\":\"%s\"}"), *Outcome.Reason), Code);
+        return true;
+    }
+    SendJson(OnComplete,
+             FString::Printf(TEXT("{\"applied\":true,\"reason\":\"ok\",\"seq\":%d}"), CommandSeq),
+             EHttpServerResponseCodes::Ok);
     return true;
 }
 
-bool UValoAimBridgeSubsystem::HandleFire(const FHttpServerRequest& Request, const FHttpServerResponse*& OutResponse)
+bool UValoAimBridgeSubsystem::HandleFire(const FHttpServerRequest& Request,
+                                         const FHttpResultCallback& OnComplete)
 {
     if (!ValidateAuth(Request))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"unauthorized\"}"), 401);
+        SendJson(OnComplete, TEXT("{\"error\":\"unauthorized\"}"), EHttpServerResponseCodes::Unauthorized);
         return true;
     }
     if (!ValidateSession(Request))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"unknown session\"}"), 409);
+        SendJson(OnComplete, TEXT("{\"error\":\"unknown session\"}"), EHttpServerResponseCodes::Conflict);
         return true;
     }
+
     TSharedPtr<FJsonObject> Json;
     if (!ParseBody(Request, Json))
     {
-        OutResponse = JsonResponse(TEXT("{\"error\":\"invalid JSON\"}"), 400);
+        SendJson(OnComplete, TEXT("{\"error\":\"invalid JSON\"}"), EHttpServerResponseCodes::BadRequest);
         return true;
     }
-    const int32 TargetId = Json->GetIntegerField(TEXT("target_id"));
-    FString Reason;
-    bool bFired = false;
-    bool bRefused = true;
-    RunOnGameThread([this, TargetId, &bFired, &Reason, &bRefused]()
+
+    FString BodySession;
+    int32 TargetId = INDEX_NONE;
+    int32 CommandSeq = 0;
+    double Timestamp = 0.0;
+    double TtlMs = 0.0;
+    if (!Json->TryGetStringField(TEXT("session_id"), BodySession) ||
+        !Json->TryGetNumberField(TEXT("target_id"), TargetId) ||
+        !Json->TryGetNumberField(TEXT("command_seq"), CommandSeq) ||
+        !Json->TryGetNumberField(TEXT("timestamp"), Timestamp) ||
+        !Json->TryGetNumberField(TEXT("ttl_ms"), TtlMs))
     {
-        bFired = ApplyFire(TargetId, Reason, bRefused);
-    });
-    if (bRefused)
-    {
-        OutResponse = JsonResponse(FString::Printf(TEXT("{\"error\":\"%s\"}"), *Reason), 403);
+        SendJson(OnComplete, TEXT("{\"error\":\"missing or invalid field\"}"),
+                 EHttpServerResponseCodes::BadRequest);
         return true;
     }
-    OutResponse = JsonResponse(FString::Printf(
-        TEXT("{\"fired\":%s,\"reason\":\"%s\",\"shots\":%d}"),
-        bFired ? TEXT("true") : TEXT("false"), *Reason, FireCount));
+    if (BodySession != HeaderValue(Request, TEXT("X-ValoAim-Session")))
+    {
+        SendJson(OnComplete, TEXT("{\"error\":\"body session mismatch\"}"),
+                 EHttpServerResponseCodes::Conflict);
+        return true;
+    }
+    if (TtlMs < 1.0 || TtlMs > 2000.0)
+    {
+        SendJson(OnComplete, TEXT("{\"error\":\"invalid ttl_ms\"}"),
+                 EHttpServerResponseCodes::BadRequest);
+        return true;
+    }
+
+    const TWeakObjectPtr<UValoAimBridgeSubsystem> WeakThis(this);
+    const FGameThreadOutcome Outcome = RunOnGameThread(
+        [WeakThis, TargetId, CommandSeq, Timestamp, TtlMs]()
+        {
+            FGameThreadOutcome Result;
+            UValoAimBridgeSubsystem* Self = WeakThis.Get();
+            if (!Self)
+            {
+                Result.Reason = TEXT("bridge stopped");
+                Result.bRefused = true;
+                return Result;
+            }
+            FString Reason;
+            bool bRefused = true;
+            Result.bOk = Self->ApplyFire(TargetId, CommandSeq, Timestamp, TtlMs, Reason, bRefused);
+            Result.bRefused = bRefused;
+            Result.Reason = Reason;
+            return Result;
+        }, GameThreadTimeoutSeconds);
+
+    if (!Outcome.bCompleted)
+    {
+        SendJson(OnComplete, TEXT("{\"error\":\"game thread timeout\"}"),
+                 EHttpServerResponseCodes::ServiceUnavailable);
+        return true;
+    }
+    if (Outcome.bRefused)
+    {
+        SendJson(OnComplete, FString::Printf(TEXT("{\"error\":\"%s\"}"), *Outcome.Reason),
+                 EHttpServerResponseCodes::Forbidden);
+        return true;
+    }
+    SendJson(OnComplete,
+             FString::Printf(TEXT("{\"fired\":%s,\"reason\":\"%s\",\"shots\":%d,\"seq\":%d}"),
+                             Outcome.bOk ? TEXT("true") : TEXT("false"), *Outcome.Reason,
+                             FireCount, CommandSeq),
+             EHttpServerResponseCodes::Ok);
+    return true;
+}
+
+bool UValoAimBridgeSubsystem::HandleHealth(const FHttpServerRequest& Request,
+                                           const FHttpResultCallback& OnComplete)
+{
+    const TWeakObjectPtr<UValoAimBridgeSubsystem> WeakThis(this);
+    const FGameThreadOutcome Outcome = RunOnGameThread([WeakThis]()
+    {
+        FGameThreadOutcome Result;
+        UValoAimBridgeSubsystem* Self = WeakThis.Get();
+        if (!Self)
+        {
+            Result.Reason = TEXT("bridge stopped");
+            return Result;
+        }
+        bool bActive = false;
+        if (UObject* Provider = Self->FindProviderObject())
+        {
+            bActive = IValoAimTargetProvider::Execute_IsTrainingRangeActive(Provider);
+        }
+        Result.bOk = true;
+        Result.Text = FString::Printf(
+            TEXT("{\"ok\":true,\"game\":\"Unreal training range\",\"training\":%s}"),
+            bActive ? TEXT("true") : TEXT("false"));
+        Result.Reason = TEXT("ok");
+        return Result;
+    }, GameThreadTimeoutSeconds);
+
+    if (!Outcome.bCompleted || !Outcome.bOk)
+    {
+        SendJson(OnComplete, TEXT("{\"ok\":false,\"error\":\"game thread unavailable\"}"),
+                 EHttpServerResponseCodes::ServiceUnavailable);
+        return true;
+    }
+    SendJson(OnComplete, Outcome.Text, EHttpServerResponseCodes::Ok);
     return true;
 }

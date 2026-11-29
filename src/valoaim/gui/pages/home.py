@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -122,6 +124,7 @@ class HomePage(Page):
         self.root.addStretch(1)
 
         self._last_state: RunState | None = None
+        self._busy = False
 
     def set_checks(self, checks: list[dict[str, object]]) -> None:
         for item in checks:
@@ -130,6 +133,7 @@ class HomePage(Page):
                 self.check_rows[name].set_state(bool(item.get("ok")), str(item.get("detail", "")))
 
     def set_busy(self, busy: bool, text: str = "DÉMARRAGE…") -> None:
+        self._busy = busy
         self.start_button.setEnabled(not busy)
         if busy:
             self.start_button.setText(text)
@@ -143,7 +147,7 @@ class HomePage(Page):
             self.start_requested.emit()
 
     def _update_button(self, running: bool) -> None:
-        self.start_button.setEnabled(True)
+        self.start_button.setEnabled(not self._busy)
         if running:
             self.start_button.setText("ARRÊTER")
             self.start_button.setObjectName("stop")
@@ -207,7 +211,7 @@ class HomePage(Page):
             self.row_training.set_value("inactif", "danger")
         if snapshot.model is not None:
             self.row_model.set_value(
-                f"{snapshot.model.path.split('/')[-1]} · {len(snapshot.model.class_names)} classes",
+                f"{Path(snapshot.model.path).name} · {len(snapshot.model.class_names)} classes",
                 "accent",
             )
             self.row_backend.set_value(f"{snapshot.model.backend} · {snapshot.model.device}")

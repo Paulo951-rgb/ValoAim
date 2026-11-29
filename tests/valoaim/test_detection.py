@@ -9,7 +9,7 @@ import pytest
 from valoaim.capture.synthetic import SyntheticActor, SyntheticScenario, SyntheticSource, build_scenario
 from valoaim.detection.backend import RawDetection
 from valoaim.detection.engine import DetectionEngine
-from valoaim.detection.model_registry import class_name_for, select_model
+from valoaim.detection.model_registry import class_name_for, resolve_class_names, select_model
 from valoaim.detection.onnx_backend import OnnxDetectionBackend
 from valoaim.detection.synthetic_backend import SyntheticColorBackend
 from valoaim.errors import InferenceError, ModelLoadError, ModelNotFoundError
@@ -133,3 +133,19 @@ def test_real_onnx_model(real_onnx: Path, dataset_images: Path):
     backend.close()
     with pytest.raises(InferenceError):
         backend.infer(image)
+
+
+def test_eight_classes_without_names_are_not_labelled_as_agents(tmp_path):
+    names = resolve_class_names(tmp_path / "model.onnx", "onnx", 8)
+    assert names == [f"class_{i}" for i in range(8)]
+    assert "yoru" not in names
+
+
+def test_explicit_missing_model_does_not_fall_back_to_synthetic(tmp_path):
+    from valoaim.detection.factory import build_engine
+    from valoaim.errors import ModelNotFoundError
+    from valoaim.settings import Settings
+
+    settings = Settings(model_path=str(tmp_path / "missing.onnx"))
+    with pytest.raises(ModelNotFoundError):
+        build_engine(settings, models_dir=tmp_path, allow_synthetic_fallback=True)

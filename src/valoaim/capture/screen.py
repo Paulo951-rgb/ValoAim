@@ -163,7 +163,7 @@ class ScreenSource(FrameSource):
                 if image is not None:
                     break
                 if closed:
-                    return None
+                    raise CaptureError("capture window closed")
                 time.sleep(0.002)
             if image is None:
                 return None

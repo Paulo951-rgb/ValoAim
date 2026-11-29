@@ -50,7 +50,9 @@ Conventions (identiques à l'ancien dépôt, conservées) :
 
 - Coordonnées image : origine **en haut à gauche**, x vers la droite, y vers le
   bas, pixels flottants. Boîte = `(x, y, w, h)`, `w > 0`, `h > 0`.
-- Temps : secondes **monotones** (`time.perf_counter()`).
+- Temps internes du pipeline : secondes **monotones** (`time.perf_counter()`).
+  Le protocole `valoaim.game.v2` utilise en revanche des timestamps epoch
+  (`time.time()` / `FDateTime::UtcNow`) pour la fraîcheur et le TTL des commandes.
 - Confiance : `[0, 1]`.
 - Angles : degrés.
 - Correction : degrés de rotation caméra (`dx_deg`, `dy_deg`) ; le jeu convertit
@@ -65,9 +67,8 @@ class Frame:
     t_capture: float
     image: np.ndarray            # BGR ou gray
     source: str                  # "screen", "video", "synthetic", "native"
-    width: int
-    height: int
     dt: float | None = None
+    # width, height et size sont des propriétés calculées depuis image.
 ```
 
 ### `Detection`
@@ -81,10 +82,10 @@ class Detection:
     class_name: str              # "unknown" si hors des classes du modèle
     confidence: float
     bbox: BBox                   # x, y, w, h
-    center: Point
-    keypoints: tuple[Keypoint, ...] = ()
+    keypoints: tuple[Keypoint, ...] = ()  # center est une propriété calculée
     native_actor_id: int | None = None
     is_enemy: bool | None = None
+    is_bot: bool | None = None
     alive: bool | None = None
     visible: bool | None = None
     distance_m: float | None = None
@@ -110,6 +111,7 @@ class Track:
     history: deque[BBox]         # courte, pour lissage
     head: HeadEstimate | None
     native_actor_id: int | None
+    is_bot: bool | None
 ```
 
 ### `HeadEstimate`
@@ -136,10 +138,16 @@ class HeadEstimate:
 @dataclass(frozen=True, slots=True)
 class TargetState:
     valid: bool
+    t_capture: float
     track_id: int | None
     head: HeadEstimate | None
     distance_px: float | None
+    distance_m: float | None
     reason: str
+    class_name: str
+    native_actor_id: int | None
+    is_bot: bool | None
+    visible: bool | None
 ```
 
 ### `AimRequest` / `FireRequest`
@@ -182,7 +190,7 @@ class FrameSource(Protocol):
 ```
 
 Implémentations : `VideoSource` (fichier/vidéo/dossier), `SyntheticSource`,
-`ScreenSource` (Windows uniquement), `NullSource`.
+`ScreenSource` (Windows uniquement).
 
 Le thread de capture écrit dans `LatestSlot`. La politique est **la plus récente
 gagne** : si le traitement est en retard, les images intermédiaires sont jetées et
@@ -194,10 +202,11 @@ que `stale_ms` est rejetée avant inférence.
 ```python
 class DetectionBackend(Protocol):
     name: str
-    device: str
     def load(self) -> ModelInfo: ...
     def infer(self, image: np.ndarray) -> list[RawDetection]: ...
     def close(self) -> None: ...
+    @property
+    def class_names(self) -> tuple[str, ...]: ...
 ```
 
 `DetectionEngine` ajoute : prétraitement, post-traitement, NMS, filtrage par
@@ -258,10 +267,12 @@ remplacée par une estimation géométrique.
 
 Filtre et choisit une cible unique :
 
-- ennemi (`is_enemy is True`), vivant, visible si l'information existe ;
+- ennemi (`is_enemy is True`), bot si l'information native existe
+  (`is_bot is False` rejeté), vivant, visible si l'information existe ;
 - tête disponible et `head.confidence >= min_head_conf` ;
 - distance au viseur `<= activation_radius_px` ;
-- distance réelle `<= max_distance_m` si fournie ;
+- distance réelle `<= max_distance_m` ; une cible native sans distance est
+  rejetée (`distance_unknown`) au lieu de supposer une distance nulle ;
 - verrou temporaire pour éviter le battement ;
 - état `valid`, raison (`no_target`, `target_lost`, `not_enemy`, `not_visible`,
   `out_of_radius`, `head_unreliable`, …).
@@ -353,6 +364,11 @@ Un déploiement non local exige `allow_remote=true` explicite.
 - `hello` renvoie un `session_id` ; toutes les requêtes suivantes doivent le
   fournir. Un `session_id` inconnu ou expiré est refusé (`409`).
 - Le jeton n'est jamais journalisé.
+- Chaque commande porte `command_seq` (strictement croissant), `timestamp`
+  (epoch) et `ttl_ms` (1–2 000 ms). Le jeu refuse doublons, ordre inversé et
+  commandes expirées.
+- `state.seq` est un compteur d'état distinct de `command_seq` ; le client refuse
+  un état qui recule.
 
 ### 4.2 Endpoints
 
@@ -375,11 +391,14 @@ Un déploiement non local exige `allow_remote=true` explicite.
   "server_time": 1234.567,
   "training_mode": true,
   "training_authorized": true,
-  "capabilities": ["state", "aim", "fire", "head_projection", "visibility"]
+  "capabilities": ["state", "aim", "fire", "head_projection", "visibility"],
+  "last_command_seq": 4211
 }
 ```
 
-Refus si `protocol` ou `protocol_version` ne correspond pas.
+Refus si `protocol` ou `protocol_version` ne correspond pas. `last_command_seq`
+permet à un client qui se reconnecte à la même session de continuer la séquence
+sans être rejeté comme doublon.
 
 ### 4.4 `state`
 
@@ -391,7 +410,7 @@ Refus si `protocol` ou `protocol_version` ne correspond pas.
   "camera": {
     "width": 1920, "height": 1080,
     "fov_h_deg": 103.0, "fov_v_deg": 70.5,
-    "crosshair": {"x": 960.0, "y": 540.0}
+    "crosshair": [960.0, 540.0]
   },
   "player": {"alive": true, "team": "blue", "can_fire": true, "reloading": false, "ammo": 25},
   "training": {"active": true, "authorized": true},
@@ -407,6 +426,7 @@ Refus si `protocol` ou `protocol_version` ne correspond pas.
       "screen_box": [880.0, 300.0, 80.0, 200.0],
       "head_screen": [920.0, 330.0],
       "head_confidence": 1.0,
+      "head_authoritative": true,
       "distance_m": 14.2,
       "position_3d": [1.2, 3.4, 0.0],
       "head_3d": [1.2, 3.4, 1.7]
@@ -417,29 +437,36 @@ Refus si `protocol` ou `protocol_version` ne correspond pas.
 
 Validation : types stricts, nombres finis, `w > 0`, `h > 0`, confiance dans
 `[0, 1]`, tête dans le viewport, `seq` croissant, `timestamp` frais.
+`head_authoritative` est `true` seulement pour une tête fournie par le jeu ;
+une projection anatomique est explicitement non autoritaire.
 
 ### 4.5 `aim`
 
 Requête :
 
 ```json
-{"session_id": "...", "seq": 4212, "timestamp": 1234.62,
- "target_id": 101, "dx_deg": 0.42, "dy_deg": -0.11}
+{"session_id": "...", "command_seq": 4212, "timestamp": 1234.62,
+ "ttl_ms": 250.0, "target_id": 101, "dx_deg": 0.42, "dy_deg": -0.11}
 ```
 
 Réponse : `{"applied": true, "reason": "ok", "seq": 4212}`.
 
-Le jeu vérifie session, version, camp autorisé, cible vivante/ennemie/visible,
-amplitude, cadence, puis applique une interpolation progressive. Refus explicite
-sinon.
+Le jeu vérifie session, enveloppe, version, camp actif **et** autorisé, cible
+vivante/ennemie/bot/visible, tête fiable, distance, amplitude (≤ 45°), cadence,
+puis applique une interpolation progressive. Refus explicite sinon. Le composant
+revérifie la cible à chaque tick et s'arrête dès qu'elle devient invalide.
 
 ### 4.6 `fire`
 
-Requête : `{"session_id": "...", "timestamp": 1234.63, "target_id": 101}`.
-Réponse : `{"fired": true, "reason": "ok", "shots": 3}`.
+Requête :
+`{"session_id": "...", "command_seq": 4213, "timestamp": 1234.63,
+ "ttl_ms": 250.0, "target_id": 101}`.
+Réponse : `{"fired": true, "reason": "ok", "shots": 3, "seq": 4213}`.
 
-Le jeu vérifie le mode entraînement, la cible, l'arme, les munitions, le
-rechargement, la cadence, puis appelle **son système de tir normal**.
+Le jeu vérifie l'enveloppe, le mode entraînement actif et autorisé, la cible
+vivante/ennemie/bot/visible, la tête fiable, la distance, le joueur vivant,
+l'arme, les munitions, le rechargement, la cadence, puis appelle **son système de
+tir normal**.
 
 ### 4.7 Codes d'erreur
 
@@ -466,7 +493,11 @@ Le plugin `unreal/ValoAimBridge` fournit (source non compilée, voir
   application au `PlayerController` du jeu.
 - `UValoAimTrainingFireComponent` : vérifications et appel du tir normal du jeu.
 - `UValoAimBridgeSubsystem` : serveur HTTP local, session, jeton, validation,
-  rate limiting, journalisation.
+  enveloppe de commande, rate limiting, journalisation. Les handlers HTTP
+  déplacent les lectures de monde sur le game thread. L'attente est bornée si
+  le travail n'a pas démarré ; si le game thread exécute déjà la commande, le
+  handler attend sa fin pour ne pas appliquer une commande en retard (voir
+  `known-limitations.md`).
 - `UValoAimDebugComponent` : visualisation des cibles et des décisions.
 
 Le plugin **ne fait aucune lecture mémoire, n'injecte rien, ne remplace pas la

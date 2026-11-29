@@ -19,6 +19,9 @@ from valoaim.errors import GameProtocolError
 PROTOCOL = "valoaim.game.v2"
 PROTOCOL_VERSION = 2
 SESSION_HEADER = "X-ValoAim-Session"
+MIN_COMMAND_TTL_MS = 1.0
+MAX_COMMAND_TTL_MS = 2000.0
+MAX_COMMAND_DEGREES = 45.0
 
 
 def _number(value: Any, name: str, *, minimum: float | None = None) -> float:
@@ -70,6 +73,27 @@ def _vec3(value: Any, name: str) -> tuple[float, float, float]:
     if not isinstance(value, (list, tuple)) or len(value) != 3:
         raise GameProtocolError(f"{name} must be [x, y, z]")
     return tuple(_number(v, f"{name}[{i}]") for i, v in enumerate(value))  # type: ignore[return-value]
+
+
+def _validate_command_envelope(
+    session_id: str, command_seq: int, timestamp: float, ttl_ms: float, target_id: int
+) -> None:
+    if not isinstance(session_id, str) or not session_id:
+        raise GameProtocolError("command.session_id must be a non-empty string")
+    if not isinstance(command_seq, int) or isinstance(command_seq, bool) or command_seq < 1:
+        raise GameProtocolError("command.command_seq must be an integer >= 1")
+    _number(timestamp, "command.timestamp", minimum=0.0)
+    ttl = _number(ttl_ms, "command.ttl_ms", minimum=MIN_COMMAND_TTL_MS)
+    if ttl > MAX_COMMAND_TTL_MS:
+        raise GameProtocolError(f"command.ttl_ms must be <= {MAX_COMMAND_TTL_MS:g}")
+    if not isinstance(target_id, int) or isinstance(target_id, bool) or target_id < 0:
+        raise GameProtocolError("command.target_id must be an integer >= 0")
+
+
+def _validate_degrees(value: float, name: str) -> None:
+    number = _number(value, name)
+    if abs(number) > MAX_COMMAND_DEGREES:
+        raise GameProtocolError(f"{name} must be within +/-{MAX_COMMAND_DEGREES:g} degrees")
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,10 +151,11 @@ class GamePlayer:
 
     @classmethod
     def from_dict(cls, raw: Any) -> "GamePlayer":
-        if raw is None:
-            return cls()
         if not isinstance(raw, dict):
             raise GameProtocolError("player must be an object")
+        missing = [key for key in ("alive", "team", "can_fire", "reloading", "ammo") if key not in raw]
+        if missing:
+            raise GameProtocolError(f"player is missing required fields: {', '.join(missing)}")
         return cls(
             alive=_boolean(raw.get("alive", True), "player.alive"),
             team=_string(raw.get("team", ""), "player.team"),
@@ -179,11 +204,14 @@ class GameActor:
     screen_box: BBox
     head_screen: Point
     head_confidence: float = 1.0
+    head_authoritative: bool = False
     distance_m: float | None = None
     position_3d: tuple[float, float, float] | None = None
     head_3d: tuple[float, float, float] | None = None
 
     def __post_init__(self) -> None:
+        if self.actor_id < 0:
+            raise GameProtocolError("actor.actor_id must be >= 0")
         if not (0.0 <= self.head_confidence <= 1.0):
             raise GameProtocolError("actor.head_confidence must be in [0, 1]")
         if self.distance_m is not None and self.distance_m < 0.0:
@@ -206,6 +234,9 @@ class GameActor:
             screen_box=_box(raw.get("screen_box"), "actor.screen_box"),
             head_screen=_pair(raw.get("head_screen"), "actor.head_screen"),
             head_confidence=_number(raw.get("head_confidence", 1.0), "actor.head_confidence"),
+            head_authoritative=_boolean(
+                raw.get("head_authoritative", False), "actor.head_authoritative"
+            ),
             distance_m=None if raw.get("distance_m") is None else _number(
                 raw.get("distance_m"), "actor.distance_m", minimum=0.0
             ),
@@ -225,6 +256,7 @@ class GameActor:
             "screen_box": [self.screen_box.x, self.screen_box.y, self.screen_box.w, self.screen_box.h],
             "head_screen": [self.head_screen.x, self.head_screen.y],
             "head_confidence": self.head_confidence,
+            "head_authoritative": self.head_authoritative,
             "distance_m": self.distance_m,
             "position_3d": list(self.position_3d) if self.position_3d else None,
             "head_3d": list(self.head_3d) if self.head_3d else None,
@@ -249,6 +281,18 @@ class GameState:
         if self.seq < 0:
             raise GameProtocolError("state.seq must be >= 0")
         _number(self.timestamp, "state.timestamp", minimum=0.0)
+        actor_ids: set[int] = set()
+        for actor in self.actors:
+            if actor.actor_id in actor_ids:
+                raise GameProtocolError(f"duplicate actor_id {actor.actor_id}")
+            actor_ids.add(actor.actor_id)
+            if actor.head_confidence > 0.0 and not (
+                0.0 <= actor.head_screen.x < self.camera.width
+                and 0.0 <= actor.head_screen.y < self.camera.height
+            ):
+                raise GameProtocolError(
+                    f"actor {actor.actor_id} head is outside the viewport"
+                )
 
     @classmethod
     def from_dict(cls, raw: Any) -> "GameState":
@@ -294,6 +338,17 @@ class GameHello:
     training_authorized: bool
     capabilities: tuple[str, ...] = ()
     game_name: str = ""
+    last_command_seq: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.protocol:
+            raise GameProtocolError("hello.protocol must not be empty")
+        if self.protocol_version < 1:
+            raise GameProtocolError("hello.protocol_version must be >= 1")
+        if not self.session_id:
+            raise GameProtocolError("hello.session_id must not be empty")
+        if self.last_command_seq < 0:
+            raise GameProtocolError("hello.last_command_seq must be >= 0")
 
     @classmethod
     def from_dict(cls, raw: Any) -> "GameHello":
@@ -312,6 +367,7 @@ class GameHello:
             training_authorized=_boolean(raw.get("training_authorized"), "hello.training_authorized"),
             capabilities=tuple(str(c) for c in capabilities),
             game_name=_string(raw.get("game_name", ""), "hello.game_name"),
+            last_command_seq=_integer(raw.get("last_command_seq", 0), "hello.last_command_seq"),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -325,6 +381,7 @@ class GameHello:
             "training_authorized": self.training_authorized,
             "capabilities": list(self.capabilities),
             "game_name": self.game_name,
+            "last_command_seq": self.last_command_seq,
         }
 
 
@@ -341,7 +398,7 @@ class GameAck:
         seq = raw.get("seq")
         return cls(
             applied=bool(raw["applied"]),
-            reason=str(raw.get("reason", "")),
+            reason=_string(raw.get("reason", ""), "ack.reason"),
             seq=None if seq is None else _integer(seq, "ack.seq"),
         )
 
@@ -351,44 +408,58 @@ class FireAck:
     fired: bool
     reason: str = "ok"
     shots: int = 0
+    seq: int | None = None
 
     @classmethod
     def from_dict(cls, raw: Any) -> "FireAck":
         if not isinstance(raw, dict) or not isinstance(raw.get("fired"), bool):
             raise GameProtocolError("fire ack must contain a boolean 'fired'")
+        seq = raw.get("seq")
+        shots = _integer(raw.get("shots", 0), "fire.shots")
+        if shots < 0:
+            raise GameProtocolError("fire.shots must be >= 0")
         return cls(
             fired=bool(raw["fired"]),
-            reason=str(raw.get("reason", "")),
-            shots=_integer(raw.get("shots", 0), "fire.shots"),
+            reason=_string(raw.get("reason", ""), "fire.reason"),
+            shots=shots,
+            seq=None if seq is None else _integer(seq, "fire.seq"),
         )
 
 
 @dataclass(frozen=True, slots=True)
 class AimPayload:
+    """One ordered aim command.
+
+    ``timestamp`` is a wall-clock epoch second (``time.time()``) and ``ttl_ms``
+    bounds how long the game may accept it. ``command_seq`` is monotonic per
+    client session; the game refuses duplicates and out-of-order commands.
+    """
+
     session_id: str
-    seq: int
+    command_seq: int
     timestamp: float
-    target_id: int | None
+    ttl_ms: float
+    target_id: int
     dx_deg: float
     dy_deg: float
 
     def __post_init__(self) -> None:
-        if not self.session_id:
-            raise GameProtocolError("aim.session_id must not be empty")
-        _number(self.dx_deg, "aim.dx_deg")
-        _number(self.dy_deg, "aim.dy_deg")
-        _number(self.timestamp, "aim.timestamp", minimum=0.0)
+        _validate_command_envelope(
+            self.session_id, self.command_seq, self.timestamp, self.ttl_ms, self.target_id
+        )
+        _validate_degrees(self.dx_deg, "aim.dx_deg")
+        _validate_degrees(self.dy_deg, "aim.dy_deg")
 
     @classmethod
     def from_dict(cls, raw: Any) -> "AimPayload":
         if not isinstance(raw, dict):
             raise GameProtocolError("aim payload must be an object")
-        target_id = raw.get("target_id")
         return cls(
             session_id=_string(raw.get("session_id", ""), "aim.session_id"),
-            seq=_integer(raw.get("seq", 0), "aim.seq"),
-            timestamp=_number(raw.get("timestamp", 0.0), "aim.timestamp", minimum=0.0),
-            target_id=None if target_id is None else _integer(target_id, "aim.target_id"),
+            command_seq=_integer(raw.get("command_seq"), "aim.command_seq"),
+            timestamp=_number(raw.get("timestamp"), "aim.timestamp", minimum=0.0),
+            ttl_ms=_number(raw.get("ttl_ms"), "aim.ttl_ms"),
+            target_id=_integer(raw.get("target_id"), "aim.target_id"),
             dx_deg=_number(raw.get("dx_deg"), "aim.dx_deg"),
             dy_deg=_number(raw.get("dy_deg"), "aim.dy_deg"),
         )
@@ -396,8 +467,9 @@ class AimPayload:
     def to_dict(self) -> dict[str, Any]:
         return {
             "session_id": self.session_id,
-            "seq": self.seq,
+            "command_seq": self.command_seq,
             "timestamp": self.timestamp,
+            "ttl_ms": self.ttl_ms,
             "target_id": self.target_id,
             "dx_deg": self.dx_deg,
             "dy_deg": self.dy_deg,
@@ -406,24 +478,36 @@ class AimPayload:
 
 @dataclass(frozen=True, slots=True)
 class FirePayload:
+    """One ordered training-fire command."""
+
     session_id: str
+    command_seq: int
     timestamp: float
-    target_id: int | None
+    ttl_ms: float
+    target_id: int
+
+    def __post_init__(self) -> None:
+        _validate_command_envelope(
+            self.session_id, self.command_seq, self.timestamp, self.ttl_ms, self.target_id
+        )
 
     @classmethod
     def from_dict(cls, raw: Any) -> "FirePayload":
         if not isinstance(raw, dict):
             raise GameProtocolError("fire payload must be an object")
-        target_id = raw.get("target_id")
         return cls(
             session_id=_string(raw.get("session_id", ""), "fire.session_id"),
-            timestamp=_number(raw.get("timestamp", 0.0), "fire.timestamp", minimum=0.0),
-            target_id=None if target_id is None else _integer(target_id, "fire.target_id"),
+            command_seq=_integer(raw.get("command_seq"), "fire.command_seq"),
+            timestamp=_number(raw.get("timestamp"), "fire.timestamp", minimum=0.0),
+            ttl_ms=_number(raw.get("ttl_ms"), "fire.ttl_ms"),
+            target_id=_integer(raw.get("target_id"), "fire.target_id"),
         )
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "session_id": self.session_id,
+            "command_seq": self.command_seq,
             "timestamp": self.timestamp,
+            "ttl_ms": self.ttl_ms,
             "target_id": self.target_id,
         }

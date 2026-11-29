@@ -47,6 +47,14 @@ class TrainingFireController:
             return FireDecision(FireStatus.NOT_TRAINING, now, reason="training not authorized")
         if target is None or not target.valid or target.head is None:
             return FireDecision(FireStatus.NO_TARGET, now, reason="no valid target")
+        if target.native_actor_id is None:
+            return FireDecision(FireStatus.TARGET_INVALID, now, reason="native_actor_id_missing")
+        if target.distance_m is None:
+            return FireDecision(FireStatus.TARGET_INVALID, now, reason="distance_unknown")
+        if target.is_bot is False:
+            return FireDecision(FireStatus.TARGET_INVALID, now, reason="not_bot")
+        if target.visible is False:
+            return FireDecision(FireStatus.TARGET_INVALID, now, reason="not_visible")
         if target.head.confidence < self.config.min_head_confidence:
             return FireDecision(FireStatus.TARGET_INVALID, now, reason="head unreliable")
         if target.distance_m is not None and target.distance_m > self.config.max_distance_m:
@@ -63,14 +71,17 @@ class TrainingFireController:
             return FireDecision(FireStatus.NO_AMMO, now, reason="no ammo")
         if self._last_fire is not None and now - self._last_fire < self.config.fire_interval_s:
             return FireDecision(FireStatus.COOLDOWN, now, reason="cooldown")
-        target_id = target.native_actor_id if target.native_actor_id is not None else target.track_id
         request = FireRequest(
-            target_id=target_id if target_id is not None else -1,
+            target_id=target.native_actor_id,
             t_capture=now,
             confidence=target.head.confidence,
         )
         return FireDecision(FireStatus.READY, now, request=request, reason="ok")
 
-    def mark_fired(self, now: float) -> None:
+    def mark_attempt(self, now: float) -> None:
+        """Record a refused attempt so the next one respects the cadence."""
         self._last_fire = now
+
+    def mark_fired(self, now: float) -> None:
+        self.mark_attempt(now)
         self.shots_requested += 1

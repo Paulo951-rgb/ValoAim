@@ -50,17 +50,24 @@ class GameClient:
         timeout_ms: float = 400.0,
         allow_remote: bool = False,
         require_training: bool = True,
+        command_ttl_ms: float = 250.0,
     ) -> None:
         if timeout_ms <= 0:
             raise ValueError("timeout_ms must be positive")
+        if not (1.0 <= float(command_ttl_ms) <= 2000.0):
+            raise ValueError("command_ttl_ms must be between 1 and 2000")
+        if any(ord(ch) < 32 for ch in token):
+            raise ValueError("token must not contain control characters")
         self.endpoint = self._validate_endpoint(endpoint, allow_remote)
         self.token = token
         self.timeout_s = float(timeout_ms) / 1000.0
         self.require_training = bool(require_training)
+        self.command_ttl_ms = float(command_ttl_ms)
         self.hello: GameHello | None = None
         self.last_state: GameState | None = None
         self.last_error = ""
         self._failed = False
+        self._command_seq = 0
         self._lock = threading.RLock()
 
     @staticmethod
@@ -71,6 +78,8 @@ class GameClient:
         parsed = urlsplit(value)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise GameProtocolError("game endpoint must be an http(s) URL with a host")
+        if parsed.query or parsed.fragment:
+            raise GameProtocolError("game endpoint must not contain a query or fragment")
         if not allow_remote and parsed.hostname.lower() not in _LOOPBACK:
             raise GameProtocolError(
                 "game endpoint must be loopback unless allow_remote is enabled"
@@ -114,8 +123,10 @@ class GameClient:
                 raise GameRefusedError(f"the game refused the action: {body or exc.reason}") from exc
             if exc.code == 409:
                 raise GameProtocolError(f"session or version conflict: {body or exc.reason}") from exc
-            if exc.code in (429, 503):
-                raise GameUnavailableError(f"game bridge unavailable (HTTP {exc.code}): {body}") from exc
+            if exc.code == 429:
+                raise GameRefusedError(f"the game rate-limited the action: {body or exc.reason}") from exc
+            if exc.code == 503:
+                raise GameUnavailableError(f"game bridge unavailable (HTTP 503): {body}") from exc
             raise GameProtocolError(f"game bridge HTTP {exc.code}: {body or exc.reason}") from exc
         except (URLError, TimeoutError, OSError) as exc:
             raise GameUnavailableError(f"cannot reach game bridge at {self.endpoint}: {exc}") from exc
@@ -134,6 +145,9 @@ class GameClient:
             except GameUnavailableError:
                 self._failed = True
                 raise
+            except GameProtocolError:
+                self._failed = True
+                raise
             if hello.protocol != PROTOCOL:
                 self._failed = True
                 raise GameProtocolError(
@@ -148,6 +162,10 @@ class GameClient:
                 self._failed = True
                 raise GameRefusedError("the game is not in a training session")
             self.hello = hello
+            self.last_state = None
+            # The game rejects duplicate or out-of-order sequences. Reconnecting
+            # to an existing session must continue after its last accepted seq.
+            self._command_seq = max(self._command_seq, hello.last_command_seq)
             self._failed = False
             self.last_error = ""
             return hello
@@ -157,6 +175,13 @@ class GameClient:
             if self.hello is None:
                 return self.connect()
             return self.hello
+
+    def _require_fresh_state(self) -> None:
+        if self.last_state is None:
+            return
+        age = time.time() - self.last_state.timestamp
+        if age < -2.0 or age > 2.0:
+            raise GameUnavailableError(f"cached game state is stale ({age:.1f}s)")
 
     def state(self) -> GameState:
         with self._lock:
@@ -168,13 +193,26 @@ class GameClient:
             except GameUnavailableError:
                 self._failed = True
                 raise
+            except GameProtocolError:
+                self._failed = True
+                raise
             if state.session_id != hello.session_id:
                 self._failed = True
                 raise GameProtocolError("state.session_id does not match the negotiated session")
+            age = time.time() - state.timestamp
+            if age < -2.0 or age > 5.0:
+                self._failed = True
+                raise GameProtocolError(f"state timestamp is not fresh ({age:.1f}s)")
             if self.require_training and not state.training.active:
                 self._failed = True
                 raise GameRefusedError("the game stopped reporting a training session")
+            if self.last_state is not None and state.seq <= self.last_state.seq:
+                self._failed = True
+                raise GameProtocolError(
+                    f"stale state sequence {state.seq} <= {self.last_state.seq}"
+                )
             self.last_state = state
+            self._failed = False
             self.last_error = ""
             return state
 
@@ -185,17 +223,36 @@ class GameClient:
             raise GameProtocolError("health response must contain ok=true")
         return (time.perf_counter() - started) * 1000.0
 
+    def _next_command_seq(self) -> int:
+        self._command_seq += 1
+        return self._command_seq
+
+    @property
+    def last_command_seq(self) -> int:
+        with self._lock:
+            return self._command_seq
+
     def send_aim(self, request: AimRequest) -> GameAck:
         if not (math.isfinite(request.dx_deg) and math.isfinite(request.dy_deg)):
             raise GameProtocolError("aim correction must be finite")
         with self._lock:
+            if self._failed:
+                raise GameUnavailableError("the game bridge is unavailable")
+            self._require_fresh_state()
             hello = self.ensure_connected()
+            if not hello.training_mode:
+                raise GameRefusedError("the game is not in a training session")
             if not hello.training_authorized:
                 raise GameRefusedError("the game has not authorized aim commands")
+            if self.last_state is not None and not self.last_state.training.active:
+                raise GameRefusedError("the game is not in an active training session")
+            if self.last_state is not None and not self.last_state.training.authorized:
+                raise GameRefusedError("the game state has not authorized aim commands")
             payload = AimPayload(
                 session_id=hello.session_id,
-                seq=self.last_state.seq if self.last_state else 0,
-                timestamp=request.t_capture,
+                command_seq=self._next_command_seq(),
+                timestamp=time.time(),
+                ttl_ms=self.command_ttl_ms,
                 target_id=request.target_id,
                 dx_deg=request.dx_deg,
                 dy_deg=request.dy_deg,
@@ -207,27 +264,57 @@ class GameClient:
             except GameUnavailableError:
                 self._failed = True
                 raise
+            except GameRefusedError:
+                raise
+            except GameProtocolError:
+                self._failed = True
+                raise
             if not ack.applied:
                 raise GameRefusedError(ack.reason or "the game refused the aim command")
+            if ack.seq is not None and ack.seq != payload.command_seq:
+                raise GameProtocolError(
+                    f"aim ack seq {ack.seq} does not match command seq {payload.command_seq}"
+                )
             return ack
 
     def send_fire(self, request: FireRequest) -> FireAck:
         with self._lock:
+            if self._failed:
+                raise GameUnavailableError("the game bridge is unavailable")
+            self._require_fresh_state()
             hello = self.ensure_connected()
+            if not hello.training_mode:
+                raise GameRefusedError("the game is not in a training session")
             if not hello.training_authorized:
                 raise GameRefusedError("the game has not authorized firing")
+            if self.last_state is not None and not self.last_state.training.active:
+                raise GameRefusedError("the game is not in an active training session")
+            if self.last_state is not None and not self.last_state.training.authorized:
+                raise GameRefusedError("the game state has not authorized firing")
             payload = FirePayload(
                 session_id=hello.session_id,
-                timestamp=request.t_capture,
+                command_seq=self._next_command_seq(),
+                timestamp=time.time(),
+                ttl_ms=self.command_ttl_ms,
                 target_id=request.target_id,
             )
             try:
-                return FireAck.from_dict(
+                ack = FireAck.from_dict(
                     self._request("POST", "/fire", payload.to_dict(), session=hello.session_id)
                 )
             except GameUnavailableError:
                 self._failed = True
                 raise
+            except GameRefusedError:
+                raise
+            except GameProtocolError:
+                self._failed = True
+                raise
+            if ack.seq is not None and ack.seq != payload.command_seq:
+                raise GameProtocolError(
+                    f"fire ack seq {ack.seq} does not match command seq {payload.command_seq}"
+                )
+            return ack
 
     def probe(self) -> dict[str, object]:
         started = time.perf_counter()
@@ -246,6 +333,7 @@ class GameClient:
             self.hello = None
             self.last_state = None
             self._failed = False
+            self._command_seq = 0
 
     @property
     def connected(self) -> bool:

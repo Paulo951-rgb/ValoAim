@@ -33,6 +33,17 @@ def _transform(state: GameState, frame_size: tuple[int, int] | None) -> Viewport
     )
 
 
+def _native_head(actor: GameActor, transform: ViewportTransform | None) -> HeadEstimate:
+    head = transform.viewport_to_frame(actor.head_screen) if transform else actor.head_screen
+    return HeadEstimate(
+        x=head.x,
+        y=head.y,
+        confidence=actor.head_confidence,
+        method=HeadMethod.NATIVE if actor.head_authoritative else HeadMethod.ANATOMICAL,
+        authoritative=actor.head_authoritative,
+    )
+
+
 def actor_to_detection(
     actor: GameActor, state: GameState, frame_size: tuple[int, int] | None = None
 ) -> Detection | None:
@@ -45,16 +56,7 @@ def actor_to_detection(
     if transform is not None:
         clipped = transform.box_to_frame(clipped)
     class_id, class_name = _class_fields(actor.class_name)
-    native_head = None
-    if actor.head_confidence > 0.0:
-        head = transform.viewport_to_frame(actor.head_screen) if transform else actor.head_screen
-        native_head = HeadEstimate(
-            x=head.x,
-            y=head.y,
-            confidence=actor.head_confidence,
-            method=HeadMethod.NATIVE,
-            authoritative=True,
-        )
+    native_head = _native_head(actor, transform)
     return Detection(
         frame_id=state.seq,
         t_capture=state.timestamp,
@@ -64,6 +66,7 @@ def actor_to_detection(
         bbox=clipped,
         native_actor_id=actor.actor_id,
         is_enemy=actor.is_enemy,
+        is_bot=actor.is_bot,
         alive=actor.alive,
         visible=actor.visible,
         distance_m=actor.distance_m,
@@ -115,17 +118,10 @@ def merge_native(
         available.remove(best)
         class_id, class_name = _class_fields(best.class_name)
         if class_id < 0:
-            class_id, class_name = detection.class_id, detection.class_name
-        native_head = None
-        if best.head_confidence > 0.0:
-            head = transform.viewport_to_frame(best.head_screen) if transform else best.head_screen
-            native_head = HeadEstimate(
-                x=head.x,
-                y=head.y,
-                confidence=best.head_confidence,
-                method=HeadMethod.NATIVE,
-                authoritative=True,
-            )
+            # The game is authoritative: do not replace an unsupported native
+            # character with the CV model's nearest supported class.
+            class_id, class_name = -1, "unknown"
+        native_head = _native_head(best, transform)
         merged.append(
             Detection(
                 frame_id=detection.frame_id,
@@ -137,10 +133,19 @@ def merge_native(
                 keypoints=detection.keypoints,
                 native_actor_id=best.actor_id,
                 is_enemy=best.is_enemy,
+                is_bot=best.is_bot,
                 alive=best.alive,
                 visible=best.visible,
                 distance_m=best.distance_m,
                 native_head=native_head,
             )
         )
+    # The game is authoritative: a visible actor must still be represented when
+    # the CV model misses it. Matched actors were removed from ``available``.
+    for actor in available:
+        if not actor.visible or not actor.alive:
+            continue
+        detection = actor_to_detection(actor, state, frame_size)
+        if detection is not None:
+            merged.append(detection)
     return merged
