@@ -81,6 +81,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist\AimLab\config | Out-Null
           Copy-Item config\default.yaml dist\AimLab\config\default.yaml -Force
           if (-not (Test-Path dist\AimLab\AimLab.exe)) { throw "AimLab.exe missing" }
+          $smoke = Start-Process -FilePath "dist\AimLab\AimLab.exe" -ArgumentList "--help" -Wait -PassThru
+          if ($smoke.ExitCode -ne 0) { throw "AimLab.exe --help failed with exit code $($smoke.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: aimlab-windows-x64-${{ github.sha }}

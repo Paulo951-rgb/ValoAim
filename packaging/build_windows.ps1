@@ -21,6 +21,8 @@ if (-not (Test-Path "dist\AimLab\AimLab.exe")) {
 }
 New-Item -ItemType Directory -Force -Path "dist\AimLab\config" | Out-Null
 Copy-Item "config\default.yaml" "dist\AimLab\config\default.yaml" -Force
+$smoke = Start-Process -FilePath "dist\AimLab\AimLab.exe" -ArgumentList "--help" -Wait -PassThru
+if ($smoke.ExitCode -ne 0) { throw "AimLab.exe --help failed with exit code $($smoke.ExitCode)" }
 $zip = "dist\AimLab-windows-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path "dist\AimLab\*" -DestinationPath $zip
