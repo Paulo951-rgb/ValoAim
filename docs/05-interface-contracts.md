@@ -39,6 +39,7 @@ falls back to the previous timestamp delta, then to `1/analysis_fps`.
 | `conf` | float | detection confidence `[0,1]` |
 | `temp_id` | int | per-frame temporary id (not a track id) |
 | `t_capture` | float | frame timestamp |
+| `keypoints` | tuple[tuple[float,float,float], ...] | optional pose keypoints `(x, y, conf)` in frame pixels |
 
 Derived: `cx`, `cy`, `area`, `as_xyxy()`. Raises `ContractError` on `w/h <= 0` or bad conf.
 
@@ -53,6 +54,7 @@ Derived: `cx`, `cy`, `area`, `as_xyxy()`. Raises `ContractError` on `w/h <= 0` o
 | `age, hits, misses` | int | track bookkeeping |
 | `head_x, head_y` | float\|None | head point, both set or both None |
 | `head_conf` | float | head confidence `[0,1]` |
+| `keypoints` | tuple[tuple[float,float,float], ...] | pose keypoints propagated from the detection, if any |
 
 Derived: `cx`, `cy`, `has_head`. Raises `ContractError` if only one of head_x/head_y is set.
 
@@ -98,7 +100,9 @@ close() -> None
 ```
 - Synthetic: infinite until `max_frames`; `read` advances the scene, renders, stamps time.
 - Replay: image directory or video; `loop` controls wrap-around; missing path raises.
-- WGC/DXGI: `open()` raises `NotValidatedOnTargetError` in this environment.
+- WGC/DXGI: real adapters around optional `windows-capture` / `dxcam`; on a
+  non-Windows host, or without the optional package, `open()` raises
+  `NotValidatedOnTargetError` / `CaptureUnavailableError` and never fabricates frames.
 
 ### `Detector` (`detection/base.py`)
 ```python
@@ -112,7 +116,8 @@ close() -> None
 ### `ByteTracker` (`tracking/bytetrack.py`)
 ```python
 step(detections: list[Detection], t_capture: float,
-     frame_size: tuple[int, int] | None = None) -> list[Track]
+     frame_size: tuple[int, int] | None = None,
+     camera_motion: tuple[float, float] | None = None) -> list[Track]
 reset() -> None
 ```
 `frame_size` is the current frame `(width, height)`. When it differs from the previous
@@ -122,6 +127,9 @@ the rescale (unit tests that do not model resolution).
 Raises `TrackingError` if `t_capture` is not monotonic. Association: high-score pass
 then low-score pass, IoU ≥ `match_iou`; unmatched pairs get a centre-distance fallback
 (`center_gate` × box diagonal) to survive fast motion and direction reversals.
+`camera_motion` shifts every predicted Kalman box before association, so a player
+turn does not look like fast target motion. `tracking.camera_motion` enables the
+phase-correlation estimate in the pipeline.
 Tentative→confirmed after `min_hits`. Removal uses `max_lost_ms` when set (wall-clock
 grace, frame-rate independent), otherwise `max_lost` consecutive misses.
 
@@ -146,7 +154,8 @@ heuristic, validated only on the synthetic scene.
 select(tracks: list[Track], crosshair_x: float, crosshair_y: float, t_capture: float) -> TargetState
 reset() -> None
 ```
-Modes: `nearest`, `auto` (weighted distance/confidence/stability), `zone` (hard radius).
+Modes: `nearest`, `auto` (weighted distance/confidence/stability/visibility), `zone`
+(hard radius). Candidates below `min_head_conf` or above `max_misses` are rejected.
 Lock: keep current target for `lock_ms` unless lost; challenger must beat by
 `switch_margin`.
 
@@ -157,14 +166,21 @@ reset() -> None
 kind: ControllerKind
 ```
 Fixed post-processing order: dead-zone → magnitude clamp → slew-rate limit.
-`kp` is per-tick for P/PID, per-second rate for interpolation/curve.
+`kp` is per-tick for P/PID, per-second rate for interpolation/curve. When
+`time_based=True`, `kp` is expressed at `reference_fps` and converted to the actual
+`dt` as `1 - (1-kp)^(dt*reference_fps)`, so a 60 Hz and a 144 Hz build converge the
+same way.
 
 ### `AimEngine` (`math/aim_engine.py`)
 ```python
 update(*, crosshair_x, crosshair_y, head_x, head_y, frame_width,
-       frame_height=None, t_capture, dt, stale=False) -> AimResult
+       frame_height=None, t_capture, dt, stale=False,
+       head_vx=0.0, head_vy=0.0) -> AimResult
 ```
-`AimResult(correction, step_px, counts|None, calibrated)`.
+`AimResult(correction, step_px, counts|None, calibrated)`. When
+`prediction_ms > 0`, the head is advanced by `(head_vx, head_vy) * prediction_ms`
+before the error is computed; the pipeline estimates that velocity from consecutive
+observations of the same track.
 Conversion is per axis: `deg_per_px_x = fov_h_deg / frame_width`;
 `deg_per_px_y = fov_v_deg / frame_height`, where `fov_v_deg` is explicit or derived
 from the rectilinear relation `tan(fov_v/2) = tan(fov_h/2) * height / width`.
@@ -184,6 +200,13 @@ close() -> None
 ```
 - `recording`: records + clamps, `applied=True`, `note="recorded"`, moves nothing.
 - `game_api`: raises `NotConfiguredError` (no endpoint) or `NotValidatedOnTargetError`.
+- `http_json`: POSTs `{dx_counts, dy_counts, t_capture, command_id}` to `control.endpoint`
+  and accepts only a JSON response with a boolean `applied`. It is a documented
+  reference transport for a developer-provided harness, not a claim about the game's
+  API. HTTP errors, timeouts and missing acknowledgements raise `ControlError`.
+  `control.activation_key` is read-only (`GetAsyncKeyState`) and never synthesises input.
+  `aimlab.cli e2e` runs this transport against `harness/aim_server.py`, a local
+  developer harness (not the game) that moves a synthetic crosshair.
 
 ### `Pipeline` (`pipeline.py`)
 ```python
@@ -199,13 +222,15 @@ controller, so PID/interpolation results are reproducible at a forced frame rate
 
 ### `ThreadedRunner` (`runner.py`)
 ```python
-ThreadedRunner(pipeline, source, max_frames=None, realtime=False, event_logger=None)
+ThreadedRunner(pipeline, source, max_frames=None, realtime=False, event_logger=None,
+               on_result=None, on_info=None, on_error=None)
 run(join_timeout=30.0) -> int   # number of processed frames
 stop() -> None
 ```
 Capture thread → `LatestSlot` → worker thread → `SnapshotBus` + optional `EventLogger`.
 The capture thread always closes the source (`try/finally`) and signals completion even
-if `open()` or `read()` raises, so `run()` cannot hang. Per-frame worker exceptions are
+if `open()` or `read()` raises, so `run()` cannot hang. Optional callbacks let the GUI
+receive frames/results, source info and errors without polling. Per-frame worker exceptions are
 counted in `metrics.errors` and logged; the slot drops frames rather than growing.
 
 ### `PipelineMetrics` (`metrics/aggregator.py`)
@@ -227,7 +252,8 @@ AimLabController(config_path: Path | None)
   diagnostic_report() -> dict
 ```
 
-`RunWorker` owns the pipeline and source inside a `QThread`. `BenchmarkWorker`
+`RunWorker` owns the pipeline and source inside a `QThread` and delegates the
+capture/process split to `ThreadedRunner`. `BenchmarkWorker`
 emits `progress(str,int,int)`, `result(ScenarioReport)`, `error(str)` and
 `benchmark_finished(dict)`. Both close their resources in `finally`. No GUI page
 calls `read()`, `detect()` or `process_frame()` on the GUI thread.
@@ -260,13 +286,13 @@ All models use `extra="forbid"`. Every field has a description in the schema.
 
 | Section | Fields |
 |---|---|
-| `capture` | `source, width, height, target_fps, replay_path, loop, stale_ms, window_title` |
-| `detection` | `backend, conf_threshold, nms_iou, model_path, input_size, class_names, class_ids, blob_hsv_low, blob_hsv_high, blob_min_area` |
-| `tracking` | `high_thresh, low_thresh, match_iou, center_gate, max_lost, max_lost_ms, min_hits, kalman_std_weight_position, kalman_std_weight_velocity` |
+| `capture` | `source, width, height, target_fps, replay_path, loop, stale_ms, window_title, capture_region, capture_timeout_ms, monitor_index, device_index, output_index, cursor_capture, draw_border` |
+| `detection` | `backend, task, conf_threshold, nms_iou, model_path, input_size, provider, class_names, class_ids, keypoint_names, blob_hsv_low, blob_hsv_high, blob_min_area` |
+| `tracking` | `high_thresh, low_thresh, match_iou, center_gate, max_lost, max_lost_ms, min_hits, kalman_std_weight_position, kalman_std_weight_velocity, camera_motion, cmc_max_size, cmc_min_response` |
 | `head` | `mode, anatomical_ratio, min_conf, smoothing_alpha, smoothing_window, shape_completion, shape_tolerance, shape_history, shape_conf_factor` |
-| `target` | `mode, zone_radius_px, max_dist_px, lock_ms, w_distance, w_confidence, w_stability, switch_margin` |
-| `math` | `controller, kp, ki, kd, integral_clamp, deadzone_px, max_step_px, max_speed_px_s, curve, fov_h_deg, fov_v_deg, counts_per_degree` |
-| `control` | `backend, require_player_hold, max_counts_per_tick, endpoint` |
+| `target` | `mode, zone_radius_px, max_dist_px, lock_ms, w_distance, w_confidence, w_stability, w_visibility, max_misses, min_head_conf, switch_margin` |
+| `math` | `controller, kp, ki, kd, integral_clamp, deadzone_px, max_step_px, max_speed_px_s, curve, time_based, reference_fps, prediction_ms, fov_h_deg, fov_v_deg, counts_per_degree` |
+| `control` | `backend, endpoint, http_timeout_ms, auth_token, require_player_hold, activation_key, max_counts_per_tick` |
 | `version` | integer schema version; missing is treated as 1, future versions are rejected |
 | `performance` | `analysis_fps, metrics_window` |
 | `logging` | `level, file` (`file=""` disables the file handler) |

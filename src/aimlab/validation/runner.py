@@ -13,7 +13,9 @@ from pathlib import Path
 
 import numpy as np
 
+from aimlab.calibration import CalibrationSample, fit_counts_per_degree
 from aimlab.clock import monotonic_now
+from aimlab.control.activation import KeyboardActivation
 from aimlab.config.schema import AppConfig
 from aimlab.contracts import Detection, Frame, Track, TrackState
 from aimlab.detection.color_blob import ColorBlobDetector
@@ -125,6 +127,38 @@ def _math_checks() -> list[CheckResult]:
                    t_capture=0.0, dt=0.01)
     counts = r.counts[0] if r.counts else float("nan")
     out.append(CheckResult("math", "pixel_to_counts", "50.0", "1e-6", f"{counts:.6f}", abs(counts - 50.0) < 1e-6))
+
+    def remaining(fps: float) -> float:
+        ctrl = PController(ControllerParams(kp=0.35, deadzone_px=0.0, max_step_px=1e9,
+                                            max_speed_px_s=1e12, time_based=True, reference_fps=120.0))
+        err = 100.0
+        for _ in range(int(round(fps))):
+            step, _ = ctrl.step(err, 0.0, 1.0 / fps)
+            err -= step
+        return err
+
+    r60, r144 = remaining(60.0), remaining(144.0)
+    out.append(CheckResult("math", "fps_independent_gain", "60Hz ~= 144Hz", "0.01px",
+                           f"60Hz={r60:.6f}, 144Hz={r144:.6f}", abs(r60 - r144) < 0.01))
+    return out
+
+
+# --------------------------------------------------------- calibration checks
+def _calibration_checks() -> list[CheckResult]:
+    out: list[CheckResult] = []
+    result = fit_counts_per_degree([
+        CalibrationSample(200.0, 5.0),
+        CalibrationSample(400.0, 10.0),
+        CalibrationSample(600.0, 15.0),
+    ])
+    out.append(CheckResult("calibration", "slope", "40 counts/deg", "1e-6",
+                           f"{result.counts_per_degree:.6f}",
+                           abs(result.counts_per_degree - 40.0) < 1e-6))
+    out.append(CheckResult("calibration", "fit_quality", "r2=1", "1e-9",
+                           f"{result.r2:.9f}", abs(result.r2 - 1.0) < 1e-9))
+    activation = KeyboardActivation("shift", reader=lambda vk: vk == 0x10)
+    out.append(CheckResult("control", "read_only_activation", "pressed=True", "exact",
+                           f"pressed={activation.pressed()}", activation.pressed()))
     return out
 
 
@@ -151,6 +185,17 @@ def _tracking_checks() -> list[CheckResult]:
     same = any(t.track_id == tid and t.state == TrackState.CONFIRMED for t in tracks)
     out.append(CheckResult("tracking", "occlusion_reappearance", "same id", "exact",
                            f"same={same}", same))
+
+    import cv2
+
+    from aimlab.tracking.cmc import estimate_translation
+
+    base = np.zeros((120, 160, 3), dtype=np.uint8)
+    base[30:70, 40:90] = 255
+    shifted = cv2.warpAffine(base, np.float32([[1, 0, 6], [0, 1, -4]]), (160, 120))
+    dx, dy = estimate_translation(base, shifted)
+    out.append(CheckResult("tracking", "camera_motion", "dx~6, dy~-4", "0.5px",
+                           f"dx={dx:.2f}, dy={dy:.2f}", abs(dx - 6) < 0.5 and abs(dy + 4) < 0.5))
 
     trk = ByteTracker(p)
     for i in range(10):
@@ -313,8 +358,8 @@ def _pipeline_checks() -> list[CheckResult]:
 def run_validation() -> ValidationReport:
     cfg = _cfg()
     report = ValidationReport(meta=collect_meta(cfg))
-    for group in (_math_checks, _tracking_checks, _head_checks, _target_checks,
-                  _detection_checks, _pipeline_checks):
+    for group in (_math_checks, _calibration_checks, _tracking_checks, _head_checks,
+                  _target_checks, _detection_checks, _pipeline_checks):
         try:
             report.checks.extend(group())
         except Exception as exc:  # robustness: a crashed group is a failed check, not a crash

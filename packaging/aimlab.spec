@@ -30,6 +30,9 @@ hidden_imports = [
     "PySide6.QtCore",
     "PySide6.QtGui",
     "PySide6.QtWidgets",
+    "windows_capture",
+    "dxcam",
+    "pynvml",
 ]
 
 a = Analysis(

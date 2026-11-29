@@ -18,6 +18,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
+import cv2
+
 from aimlab.clock import monotonic_now
 from aimlab.config.schema import AppConfig
 from aimlab.contracts import (
@@ -42,6 +44,7 @@ from aimlab.metrics.aggregator import PipelineMetrics
 from aimlab.target.factory import make_selector
 from aimlab.target.selector import TargetSelector
 from aimlab.tracking.bytetrack import ByteTracker
+from aimlab.tracking.cmc import estimate_translation
 from aimlab.tracking.factory import make_tracker
 
 CrosshairFn = Callable[[Frame], tuple[float, float]]
@@ -100,6 +103,8 @@ class Pipeline:
         self.metrics = metrics or PipelineMetrics(cfg.performance.metrics_window)
         self._last_t: float | None = None
         self._last_result: ProcessResult | None = None
+        self._last_head: tuple[int, float, float, float] | None = None
+        self._prev_gray = None
 
     def open(self) -> None:
         """Acquire detector resources (model/session). Idempotent at caller level."""
@@ -116,6 +121,8 @@ class Pipeline:
         self.engine.reset()
         self.assist.reset()
         self._last_t = None
+        self._last_head = None
+        self._prev_gray = None
 
     def _dt(self, frame: Frame) -> float:
         if frame.dt is not None:
@@ -153,10 +160,24 @@ class Pipeline:
         detections = self.detector.detect(frame)
         t_det1 = monotonic_now()
 
+        camera_motion = None
+        if self.cfg.tracking.camera_motion:
+            gray = cv2.cvtColor(frame.image, cv2.COLOR_BGR2GRAY) if frame.image.ndim == 3 else frame.image
+            if self._prev_gray is not None:
+                camera_motion = estimate_translation(
+                    self._prev_gray,
+                    gray,
+                    max_size=self.cfg.tracking.cmc_max_size,
+                    min_response=self.cfg.tracking.cmc_min_response,
+                )
+            self._prev_gray = gray.copy()
         tracks = self.tracker.step(
-            list(detections), frame.t_capture, (frame.width, frame.height)
+            list(detections), frame.t_capture, (frame.width, frame.height), camera_motion
         )
-        tracks = [self.head.update(tr) for tr in tracks]
+        tracks = [
+            self.head.update(tr, dict(tr.keypoints) if tr.keypoints else None)
+            for tr in tracks
+        ]
         self.head.prune({tr.track_id for tr in tracks})
 
         cx, cy = self.crosshair_fn(frame)
@@ -168,6 +189,18 @@ class Pipeline:
         aim: AimResult | None = None
         command: AimCommand | None = None
         dt_used = 0.0
+        head_vx = 0.0
+        head_vy = 0.0
+        if target.valid and target.track_id is not None and target.head_x is not None and target.head_y is not None:
+            if self._last_head is not None and self._last_head[0] == target.track_id:
+                _, lx, ly, lt = self._last_head
+                elapsed = target.t_capture - lt
+                if elapsed > 1e-4:
+                    head_vx = max(-10000.0, min(10000.0, (target.head_x - lx) / elapsed))
+                    head_vy = max(-10000.0, min(10000.0, (target.head_y - ly) / elapsed))
+            self._last_head = (target.track_id, target.head_x, target.head_y, target.t_capture)
+        else:
+            self._last_head = None
         t_math0 = monotonic_now()
         if state == AssistState.ACTIVE and target.valid and target.head_x is not None and target.head_y is not None:
             dt_used = self._dt(frame)
@@ -181,6 +214,8 @@ class Pipeline:
                 t_capture=frame.t_capture,
                 dt=dt_used,
                 stale=False,
+                head_vx=head_vx,
+                head_vy=head_vy,
             )
             if aim.counts is not None:
                 command = self.sink.apply(AimCommand(dx_counts=aim.counts[0], dy_counts=aim.counts[1],

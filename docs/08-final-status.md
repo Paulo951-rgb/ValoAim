@@ -9,13 +9,13 @@ inference, or the real game until re-measured on target.
 ## Delivered
 
 - `src/aimlab/` — 15 subpackages, typed contracts, pipeline, async runner, CLI.
-- `tests/` — 186 tests (unit + synthetic + replay + GUI/offscreen).
+- `tests/` — 221 tests (unit + synthetic + replay + GUI/offscreen).
 - `config/default.yaml` — generated, documented, hash-stable.
 - `docs/01..10` — audit, proposed architecture, blocking questions, detailed
   architecture, interface contracts, detection comparison, controller comparison,
   this status, GUI architecture, packaging, plus `docs/quality-audit.md`.
 - `packaging/` — PyInstaller spec, portable-zip build script and WiX MSI script.
-- `docs/validation-report.{md,json}` — 27 automatic checks.
+- `docs/validation-report.{md,json}` — 32 automatic checks.
 - `benchmarks/bench-*.{json,md}` — 10 scenarios, reproducible metadata.
 - `scripts/` — install/run for Windows and Linux.
 
@@ -23,8 +23,9 @@ inference, or the real game until re-measured on target.
 
 ### Automated tests
 ```
-186 passed
+221 passed
 ```
+
 Covers contracts, config backup/hash, controllers, aim engine, analysis, Kalman
 (including resolution rescale), ByteTrack (fast motion, time-based loss, occlusion
 re-identification, merge survival), head (including shape completion), target,
@@ -34,35 +35,37 @@ state bus, logging, meta, pipeline E2E, replay E2E, threaded runner, benchmark w
 ONNX model inspection + fixture inference, diagnostics redaction, and the PySide6
 window/live worker/config/simulation/logs/benchmark GUI paths.
 
-### Automatic validation — 27/27 passed
+### Automatic validation — 32/32 passed
 `docs/validation-report.md`. Highlights:
 
 | Module | Check | Measured |
 |---|---|---|
-| math | P gain / deadzone / convergence / overshoot / pixel→counts / vertical FOV | exact |
-| tracking | 1 stable id / same id after gap / 2 ids for 2 targets | pass |
+| math | P gain / deadzone / convergence / overshoot / pixel→counts / vertical FOV / FPS-independent gain | exact |
+| calibration | slope / R² on synthetic pairs | 40 counts/deg, R²=1 |
+| control | read-only activation reader | pressed=True |
+| tracking | 1 stable id / same id after gap / 2 ids for 2 targets / camera-motion shift | pass |
 | head | anatomical offset / low-conf rejected / smoothing reduces jitter / top-occlusion shape completion | 1.03 vs 3.48 px std; head error < 1 px after completion |
 | target | nearest / zone / lock-then-switch | pass |
 | detection | single bbox width / 3 targets / occluded lower conf | w=41, 3, 0.62 |
 | pipeline | static activation / moving / multi / disappear / reappear / resolution change (1 id) / 2000-frame session (≤2 ids) / no-hold gating / stale rejection | all pass |
 
 ### Benchmark (synthetic, CPU, 1280×720)
-Clean artifact: `benchmarks/bench-20261129-130536-083-2ea4d827.json` (one
-representative run at commit `2ea4d82`; FPS varies run-to-run on a shared CPU). All
+Clean artifact: `benchmarks/bench-20261129-134126-479-29f0326d.json` (one
+representative run at commit `29f0326`; FPS varies run-to-run on a shared CPU). All
 values below are measured, not estimated.
 
 | Scenario | Frames | Measured FPS | Det match | Activation | Ids | Continuity | P50 ms |
 |---|---|---|---|---|---|---|---|
-| static | 300 | 145.5 | 1.000 | 0.99 | 1 | 0.993 | 2.43 |
-| moving | 400 | 146.7 | 1.000 | 0.99 | 1 | 0.995 | 2.45 |
-| multi | 400 | 138.6 | 1.000 | 0.99 | 3 | 0.995 | 2.73 |
-| direction_change | 400 | 143.9 | 1.000 | 0.99 | 1 | 0.995 | 2.43 |
-| partial_occlusion | 300 | 148.4 | 1.000 | 0.99 | 1 | 0.993 | 2.42 |
-| close_targets | 300 | 144.6 | 1.000 | 0.99 | 2 | 0.993 | 2.58 |
-| disappear | 200 | 151.4 | 1.000 | 0.29 | 1 | 0.967 | 2.23 |
-| reappear | 200 | 148.5 | 1.000 | 0.84 | 1 | 0.988 | 2.44 |
-| resolution_change | 300 | 113.7 | 1.000 | 0.99 | 1 | 0.993 | 2.48 |
-| long_session | 2000 | 142.7 | 0.973 | 1.00 | 2 | 0.972 | 2.61 |
+| static | 300 | 148.0 | 1.000 | 0.99 | 1 | 0.993 | 2.41 |
+| moving | 400 | 145.5 | 1.000 | 0.99 | 1 | 0.995 | 2.42 |
+| multi | 400 | 142.0 | 1.000 | 0.99 | 3 | 0.995 | 2.69 |
+| direction_change | 400 | 146.5 | 1.000 | 0.99 | 1 | 0.995 | 2.41 |
+| partial_occlusion | 300 | 148.3 | 1.000 | 0.99 | 1 | 0.993 | 2.42 |
+| close_targets | 300 | 142.2 | 1.000 | 0.99 | 2 | 0.993 | 2.56 |
+| disappear | 200 | 152.4 | 1.000 | 0.29 | 1 | 0.967 | 2.21 |
+| reappear | 200 | 142.0 | 1.000 | 0.84 | 1 | 0.988 | 2.42 |
+| resolution_change | 300 | 122.4 | 1.000 | 0.99 | 1 | 0.993 | 2.42 |
+| long_session | 2000 | 144.5 | 0.973 | 1.00 | 2 | 0.972 | 2.55 |
 
 Long-session match is 0.973 (3890/4000): the colour-blob detector fuses two
 same-coloured opponents into one blob while they overlap, so the second truth box is
@@ -79,6 +82,18 @@ for the second half by design.
 | PID | 620 ms | 19.00 px | 0.000 px |
 | interpolation | 580 ms | 0.00 px | 0.000 px |
 | curve (ease-out) | 290 ms | 0.00 px | 0.000 px |
+
+### Local transport end-to-end (not the game)
+`python -m aimlab.cli e2e --frames 60` ran the real pipeline with
+`control.backend=http_json` against `harness/aim_server.py`:
+
+```
+frames=60, commands=58, applied=58, moved=true
+```
+
+This proves the command serialisation, HTTP transport, acknowledgement handling and
+crosshair movement in a developer-controlled harness. It does **not** prove anything
+about the test game's input API; `control/game_api.py` remains unimplemented.
 
 ### Quality audit — real defects fixed
 
@@ -102,20 +117,21 @@ Full evidence is in `docs/quality-audit.md`. Summary:
 | Requirement | Status | Evidence / blocker |
 |---|---|---|
 | Capture abstraction + synthetic + replay | **Done** | tests, benchmark |
-| WGC / DXGI capture | **Not done** | needs Windows 11 + game; adapter raises explicit error |
+| WGC / DXGI capture | **Partial** | real adapters around optional libraries; Windows 11 target validation pending; explicit error off target |
 | Real CV detection (blob) | **Done** | detection checks |
-| YOLO inference | **Partial** | CPU inference tested with a generated ONNX fixture; no real model/accuracy claim |
-| RT-DETR / pose / head model | **Not done** | documented, not implemented |
+| YOLO inference | **Partial** | CPU box/pose inference tested with generated ONNX fixtures; no real model/accuracy claim |
+| RT-DETR | **Not done** | documented, not implemented |
+| Pose/keypoint head pipeline | **Partial** | YOLO-pose decode + keypoint propagation + head mode implemented and fixture-tested; real model accuracy unvalidated |
 | Head estimation + confidence | **Done (synthetic)** | checks; shape completion needs prior full box; pose not validated |
 | Tracking (Kalman + ByteTrack) | **Done** | checks; measured motion limits documented |
 | Target selection + lock + zone | **Done** | checks |
 | Math engine + 4 controllers | **Done** | checks + comparison |
-| Player-held activation | **Done** | no-hold gating check; no fire path exists |
+| Player-held activation | **Done** | no-hold gating check; read-only Windows key reader; no fire path exists |
 | Movement controller (real game) | **Not done** | needs official input API |
 | Async architecture + staleness | **Done** | threaded runner + stale check |
 | Metrics P50/P95/P99 + CPU/RAM | **Done** | benchmark |
-| GPU/VRAM metrics | **Not available** | reported as `None` |
-| GUI (8 pages) | **Done, tested offscreen** | live pipeline worker, config editor, benchmarks; Windows display/DPI not validated |
+| GPU/VRAM metrics | **Optional** | NVML (`pynvml`) when available; otherwise `None` |
+| GUI (11 pages) | **Done, tested offscreen** | live threaded pipeline, target/performance/statistics pages, config editor, benchmarks; Windows display/DPI not validated |
 | Config persistence + backup + hash | **Done** | tests |
 | 10 real scenarios | **Done (synthetic)** | benchmark |
 | End-to-end on real game | **Not done** | needs Windows target + game |
@@ -142,13 +158,14 @@ python -m aimlab.cli controllers
 
 ## To finish on the Windows target
 
-1. **Capture:** implement `capture/windows.py` (WGC primary, DXGI fallback); validate
-   FPS/latency at the game's real resolution and refresh.
+1. **Capture:** validate the existing WGC/DXGI adapters on Windows 11 (FPS/latency at
+   the game's real resolution and refresh); fix adapter issues found on target.
 2. **Detection:** record a labelled clip, run it through `ReplaySource`, and benchmark
    YOLO/pose/RT-DETR per `docs/06-detection-model-comparison.md`.
 3. **Head:** enable `head.mode=pose` and compare head-point error vs anatomical.
-4. **Calibration:** measure `counts_per_degree` on target; set it in config (never
-   guess). Until then `counts=None` and no command is applied.
+4. **Calibration:** measure `counts_per_degree` on target with
+   `aimlab calibrate --pairs ... --config ...` (never guess). Until then `counts=None`
+   and no command is applied.
 5. **Input:** implement `control/game_api.py` against the documented API; verify the
    command actually moves the in-game crosshair.
 6. **End-to-end:** run the 12-step validation from the brief and record each step.

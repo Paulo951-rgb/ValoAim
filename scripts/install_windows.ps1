@@ -17,8 +17,8 @@ if (-not (Test-Path ".venv")) { python -m venv .venv }
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip
 & .\.venv\Scripts\python.exe -m pip install -e ".[dev,gui,windows]"
 
-Write-Host "Optional ONNX Runtime for the YOLO backend:" -ForegroundColor Yellow
-Write-Host "  .\.venv\Scripts\python.exe -m pip install -e `".[onnx]`""
+Write-Host "For a DirectML-only GPU, use: pip install -e `".[windows-dml]`"" -ForegroundColor Yellow
+Write-Host "Check capture/ONNX prerequisites: python -m aimlab.cli doctor" -ForegroundColor Yellow
 
 & .\.venv\Scripts\python.exe -m pytest -q
 Write-Host "Install complete. Activate with: .\.venv\Scripts\Activate.ps1" -ForegroundColor Green

@@ -45,8 +45,9 @@ labelled clip before any of them is claimed.
 
 The `yolo_onnx` adapter (letterbox → decode → NMS → scale-back) is implemented and
 its post-processing is unit-tested, so swapping in a model is a configuration change,
-not a rewrite. RT-DETR and pose backends are **not implemented**; they would be added
-behind the same `Detector` interface.
+not a rewrite. A YOLO-pose ONNX adapter and COCO-17 keypoint propagation are now
+implemented and fixture-tested; RT-DETR remains unimplemented. A real pose model
+would be added behind the same `Detector` interface.
 
 ## What must be measured on target before finalising
 

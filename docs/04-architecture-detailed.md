@@ -3,7 +3,7 @@
 ## 1. Principles
 
 - **Real over impressive.** Every module either does real work and is tested, or
-  raises an explicit "not validated here" error. No silent stubs.
+  raises an explicit "not validated here" error. No silent stubs or fake frames.
 - **One contract layer.** All modules exchange the typed dataclasses in
   `src/aimlab/contracts.py`; no module invents its own coordinate or time base.
 - **Pure core, thin edges.** Detection/tracking/math are synchronous and
@@ -47,7 +47,7 @@ before detection (see §11).
 | Module | Responsibility | Key types |
 |---|---|---|
 | `config` | Typed config, YAML load/save, backup + SHA-256 | `AppConfig` |
-| `capture` | Frame production (synthetic, replay, Windows stubs) | `FrameSource`, `SourceInfo` |
+| `capture` | Frame production (synthetic, replay, WGC/DXGI adapters) | `FrameSource`, `SourceInfo` |
 | `preprocess` | Letterbox resizing for model input | — |
 | `detection` | Box detection (colour blob, YOLO ONNX adapter) | `Detector`, `Detection` |
 | `tracking` | Kalman filter + ByteTrack association | `ByteTracker`, `Track` |

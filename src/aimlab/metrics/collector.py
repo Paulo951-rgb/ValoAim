@@ -12,6 +12,7 @@ import numpy as np
 import psutil
 
 from aimlab.contracts import LatencyStats, ResourceUsage
+from aimlab.metrics.gpu import NvmlSampler
 
 
 class LatencyCollector:
@@ -57,11 +58,13 @@ class RateCounter:
 
 
 class ResourceSampler:
-    def __init__(self) -> None:
+    def __init__(self, gpu_sampler: NvmlSampler | None = None) -> None:
         self._proc = psutil.Process()
+        self._gpu = gpu_sampler if gpu_sampler is not None else NvmlSampler()
         psutil.cpu_percent(interval=None)  # prime the counter
 
     def sample(self) -> ResourceUsage:
         cpu = psutil.cpu_percent(interval=None)
         ram_mb = self._proc.memory_info().rss / (1024 * 1024)
-        return ResourceUsage(cpu_percent=cpu, ram_mb=ram_mb, gpu_percent=None, vram_mb=None)
+        gpu, vram = self._gpu.sample()
+        return ResourceUsage(cpu_percent=cpu, ram_mb=ram_mb, gpu_percent=gpu, vram_mb=vram)

@@ -11,3 +11,15 @@ def test_describe_hardware_keys():
 
 def test_select_providers_returns_list():
     assert isinstance(select_providers(), list)
+
+
+def test_resolve_provider_chain_explicit_and_unknown():
+    import pytest
+
+    from aimlab.system import available_inference_providers, resolve_provider_chain
+
+    available = available_inference_providers()
+    if "CPUExecutionProvider" in available:
+        assert resolve_provider_chain("cpu") == ["CPUExecutionProvider"]
+    with pytest.raises(ValueError):
+        resolve_provider_chain("not-a-provider")

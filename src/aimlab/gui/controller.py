@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, QThread, Signal
 from aimlab.config.loader import ensure_default_config, load_config, save_config
 from aimlab.config.schema import AppConfig
 from aimlab.contracts import Frame, MetricsSnapshot
+from aimlab.control.activation import make_activation
 from aimlab.pipeline import ProcessResult
 from aimlab.diagnostics import build_diagnostic_report
 from aimlab.gui.workers import RunWorker
@@ -75,6 +76,7 @@ class AimLabController(QObject):
             replay_path=replay_path,
             hold=hold,
             max_frames=max_frames,
+            activation=make_activation(self.cfg.control.activation_key),
         )
         thread = QThread(self)
         worker.moveToThread(thread)

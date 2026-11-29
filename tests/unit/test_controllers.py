@@ -85,3 +85,25 @@ def test_make_controller_all_kinds():
 def test_make_controller_unknown():
     with pytest.raises(ValueError):
         make_controller("nope", FREE)
+
+
+def test_time_based_p_is_frame_rate_independent():
+    def remaining(fps: float) -> float:
+        c = PController(ControllerParams(
+            kp=0.35, deadzone_px=0.0, max_step_px=1e9, max_speed_px_s=1e12,
+            time_based=True, reference_fps=120.0,
+        ))
+        error = 100.0
+        steps = int(round(fps))
+        for _ in range(steps):
+            step, _ = c.step(error, 0.0, dt=1.0 / fps)
+            error -= step
+        return error
+
+    assert remaining(60.0) == pytest.approx(remaining(144.0), rel=1e-6)
+
+
+def test_time_based_default_is_off_for_backward_compatibility():
+    c = PController(ControllerParams(kp=0.5, deadzone_px=0.0, max_step_px=1e9, max_speed_px_s=1e12))
+    sx, _ = c.step(100.0, 0.0, dt=0.01)
+    assert sx == pytest.approx(50.0)

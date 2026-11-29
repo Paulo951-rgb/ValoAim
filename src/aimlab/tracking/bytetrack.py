@@ -111,6 +111,7 @@ class _BTrack:
         self.age = 1
         self.conf = det.conf
         self.t_capture = t_capture
+        self.keypoints = det.keypoints
 
     def predict(self) -> None:
         self.kf.predict(1.0)
@@ -122,6 +123,7 @@ class _BTrack:
         self.misses = 0
         self.conf = det.conf
         self.t_capture = t_capture
+        self.keypoints = det.keypoints
         if self.state == TrackState.TENTATIVE and self.hits >= self.p.min_hits:
             self.state = TrackState.CONFIRMED
         elif self.state == TrackState.LOST:
@@ -152,6 +154,7 @@ class _BTrack:
             age=self.age,
             hits=self.hits,
             misses=self.misses,
+            keypoints=self.keypoints,
         )
 
 
@@ -174,6 +177,7 @@ class ByteTracker:
         detections: list[Detection],
         t_capture: float,
         frame_size: tuple[int, int] | None = None,
+        camera_motion: tuple[float, float] | None = None,
     ) -> list[Track]:
         if self._last_t is not None and t_capture < self._last_t:
             raise TrackingError(f"non-monotonic timestamp: {t_capture} < {self._last_t}")
@@ -189,6 +193,11 @@ class ByteTracker:
 
         for tr in self.tracks:
             tr.predict()
+        if camera_motion is not None:
+            dx, dy = camera_motion
+            if dx or dy:
+                for tr in self.tracks:
+                    tr.kf.translate(dx, dy)
 
         high = [d for d in detections if d.conf >= self.p.high_thresh]
         low = [d for d in detections if self.p.low_thresh <= d.conf < self.p.high_thresh]

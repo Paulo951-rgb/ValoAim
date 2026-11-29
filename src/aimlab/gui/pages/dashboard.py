@@ -56,12 +56,12 @@ class DashboardPage(Page):
         self.hold_check = QCheckBox("Hold activation")
         self.hold_check.setChecked(True)
         self.hold_check.setToolTip(
-            "Simulates the player's documented activation input. AimLab never fires. "
-            "The controller only runs while this is held."
+            "Manual fallback for the player's activation input. On Windows the configured "
+            f"read-only key ({controller.cfg.control.activation_key}) also works. AimLab never fires."
         )
         self.hold_check.toggled.connect(controller.set_hold)
         status_layout.addWidget(self.hold_check)
-        self.start_button = QPushButton("Start demo")
+        self.start_button = QPushButton("Start pipeline")
         self.start_button.setObjectName("primary")
         self.start_button.clicked.connect(self._start_demo)
         self.stop_button = QPushButton("Stop")
@@ -137,10 +137,23 @@ class DashboardPage(Page):
         controller.error.connect(self._on_error)
 
     def _start_demo(self) -> None:
+        cfg = self.controller.cfg
+        source = cfg.capture.source
+        if source == "replay" and not cfg.capture.replay_path:
+            QMessageBox.warning(self, "Replay path missing", "Set a replay path in the Capture tab first.")
+            return
+        if source in ("wgc", "dxgi") and not cfg.capture.window_title:
+            QMessageBox.warning(self, "Window title missing", "Set the game window title in the Capture tab first.")
+            return
         try:
-            self.controller.start("synthetic", "multi", hold=self.hold_check.isChecked())
+            self.controller.start(
+                source,
+                "multi",
+                replay_path=cfg.capture.replay_path,
+                hold=self.hold_check.isChecked(),
+            )
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "Cannot start demo", str(exc))
+            QMessageBox.critical(self, "Cannot start pipeline", str(exc))
 
     def _on_run_state(self, running: bool, message: str) -> None:
         self.start_button.setEnabled(not running)

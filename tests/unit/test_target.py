@@ -81,3 +81,11 @@ def test_ignores_unconfirmed_and_headless():
                      t_capture=0.0, age=5, hits=5, misses=0)
     ts = sel.select([t_tent, t_nohead, t], 0, 0, 0.0)
     assert ts.track_id == 1
+
+
+def test_rejects_low_head_confidence_and_heavily_missed_tracks():
+    sel = TargetSelector(TargetParams(mode="auto", min_head_conf=0.5, max_misses=3))
+    low = mk(1, 10, 0, conf=0.4)
+    missed = Track(track_id=2, x=0, y=-40, w=40, h=80, conf=0.9, state=TrackState.CONFIRMED,
+                   t_capture=0.0, age=5, hits=5, misses=4, head_x=20, head_y=0, head_conf=0.9)
+    assert sel.select([low, missed], 0, 0, 0.0).valid is False

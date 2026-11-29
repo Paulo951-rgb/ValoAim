@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from typing import Callable
 
 from aimlab.capture.base import FrameSource
 from aimlab.contracts import Frame, MetricsSnapshot
@@ -21,13 +22,25 @@ _log = logging.getLogger("aimlab.runner")
 
 
 class ThreadedRunner:
-    def __init__(self, pipeline: Pipeline, source: FrameSource, max_frames: int | None = None,
-                 realtime: bool = False, event_logger: EventLogger | None = None) -> None:
+    def __init__(
+        self,
+        pipeline: Pipeline,
+        source: FrameSource,
+        max_frames: int | None = None,
+        realtime: bool = False,
+        event_logger: EventLogger | None = None,
+        on_result: Callable[[Frame, object], None] | None = None,
+        on_info: Callable[[object], None] | None = None,
+        on_error: Callable[[str], None] | None = None,
+    ) -> None:
         self.pipeline = pipeline
         self.source = source
         self.max_frames = max_frames
         self.realtime = realtime
         self.event_logger = event_logger
+        self.on_result = on_result
+        self.on_info = on_info
+        self.on_error = on_error
         self.slot: LatestSlot[Frame] = LatestSlot()
         self.snapshots: SnapshotBus[MetricsSnapshot] = SnapshotBus()
         self.processed = 0
@@ -42,6 +55,8 @@ class ThreadedRunner:
         try:
             self.pipeline.open()
             self.source.open()
+            if self.on_info is not None:
+                self.on_info(self.source.info)
             while not self._stop.is_set():
                 if self.max_frames is not None and i >= self.max_frames:
                     break
@@ -55,8 +70,10 @@ class ThreadedRunner:
                     if elapsed < target_dt:
                         time.sleep(target_dt - elapsed)
                 i += 1
-        except Exception:
+        except Exception as exc:
             _log.exception("capture thread failed")
+            if self.on_error is not None:
+                self.on_error(f"{type(exc).__name__}: {exc}")
         finally:
             try:
                 self.source.close()
@@ -77,6 +94,8 @@ class ThreadedRunner:
                     result = self.pipeline.process_frame(frame)
                     self.processed += 1
                     self.snapshots.publish(self.pipeline.snapshot())
+                    if self.on_result is not None:
+                        self.on_result(frame, result)
                     if self.event_logger is not None:
                         self.event_logger.log(
                             "frame",
@@ -86,9 +105,11 @@ class ThreadedRunner:
                             n_det=len(result.detections),
                             dropped_stale=result.dropped_stale,
                         )
-                except Exception:
+                except Exception as exc:
                     self.pipeline.metrics.errors += 1
                     _log.exception("processing failed for frame seq=%s", frame.seq)
+                    if self.on_error is not None:
+                        self.on_error(f"{type(exc).__name__}: {exc}")
         finally:
             self.pipeline.close()
 

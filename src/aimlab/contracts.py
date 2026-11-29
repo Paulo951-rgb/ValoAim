@@ -111,6 +111,8 @@ class Detection:
     conf: float
     temp_id: int
     t_capture: float
+    # Optional pose keypoints: (name, x, y, confidence) in original frame pixels.
+    keypoints: tuple[tuple[str, float, float, float], ...] = ()
 
     def __post_init__(self) -> None:
         if self.w <= 0 or self.h <= 0:
@@ -151,6 +153,7 @@ class Track:
     head_x: float | None = None
     head_y: float | None = None
     head_conf: float = 0.0
+    keypoints: tuple[tuple[str, float, float, float], ...] = ()
 
     def __post_init__(self) -> None:
         _check_conf("Track.conf", self.conf)

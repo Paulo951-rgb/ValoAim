@@ -72,6 +72,11 @@ class KalmanBoxFilter:
         i_kh = np.eye(8) - k @ h_mat
         self.cov = i_kh @ self.cov @ i_kh.T + k @ r @ k.T
 
+    def translate(self, dx: float, dy: float) -> None:
+        """Shift the state after camera motion compensation (pixels)."""
+        self.mean[0] += float(dx)
+        self.mean[1] += float(dy)
+
     def rescale(self, sx: float, sy: float) -> None:
         """Rescale the state and covariance after a frame-resolution change."""
         if sx <= 0.0 or sy <= 0.0:

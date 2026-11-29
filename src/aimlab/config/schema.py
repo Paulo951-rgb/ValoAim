@@ -24,20 +24,49 @@ class CaptureConfig(_Base):
     target_fps: float = Field(120.0, gt=0, description="Requested capture rate (Hz).")
     replay_path: str = Field("", description="Directory of images or a video file, for the replay source.")
     loop: bool = Field(True, description="Loop the replay source.")
-    stale_ms: float = Field(120.0, gt=0, description="Frames older than this at consumption time are dropped.")
+    stale_ms: float = Field(
+        30.0, gt=0, description="Frames older than this at consumption time are dropped (aim assist needs fresh frames)."
+    )
     window_title: str = Field("", description="Window title to capture (wgc/dxgi, Windows only).")
+    capture_region: list[int] = Field(
+        default_factory=list,
+        description="Optional [left, top, right, bottom] client-area crop in pixels; empty = full frame.",
+    )
+    capture_timeout_ms: float = Field(
+        1000.0, gt=0, description="Maximum wait for a live frame before the source reports an error."
+    )
+    monitor_index: int = Field(0, ge=0, description="WGC monitor index when no window title is set.")
+    device_index: int = Field(0, ge=0, description="DXGI adapter index.")
+    output_index: int = Field(0, ge=0, description="DXGI output index.")
+    cursor_capture: bool = Field(False, description="Include the mouse cursor in WGC frames (normally false).")
+    draw_border: bool = Field(False, description="Draw the WGC capture border (normally false).")
 
 
 class DetectionConfig(_Base):
-    backend: Literal["color_blob", "yolo_onnx"] = Field(
+    backend: Literal["color_blob", "yolo_onnx", "yolo_pose_onnx"] = Field(
         "color_blob", description="Detector backend. color_blob is the real, CPU-validated detector for the synthetic game."
+    )
+    task: Literal["detect", "pose"] = Field(
+        "detect", description="YOLO task: bounding boxes only, or boxes + pose keypoints for head estimation."
     )
     conf_threshold: float = Field(0.35, ge=0.0, le=1.0, description="Minimum detection confidence.")
     nms_iou: float = Field(0.5, ge=0.0, le=1.0, description="IoU threshold for non-maximum suppression.")
     model_path: str = Field("", description="ONNX model path (yolo_onnx backend).")
     input_size: int = Field(640, gt=0, description="Square model input size in pixels (yolo_onnx).")
+    provider: str = Field(
+        "", description="ONNX Runtime provider preference: auto, cpu, cuda, tensorrt, dml/directml, openvino."
+    )
     class_names: list[str] = Field(default_factory=lambda: ["person"], description="Class names for the model (metadata/validation).")
     class_ids: list[int] = Field(default_factory=lambda: [0], description="Class ids kept by the YOLO backend. Empty = keep all.")
+    keypoint_names: list[str] = Field(
+        default_factory=lambda: [
+            "nose", "left_eye", "right_eye", "left_ear", "right_ear",
+            "left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
+            "left_wrist", "right_wrist", "left_hip", "right_hip",
+            "left_knee", "right_knee", "left_ankle", "right_ankle",
+        ],
+        description="Pose keypoint names in model output order (COCO-17 default).",
+    )
     # color_blob parameters (synthetic game): HSV range of the opponent colour.
     blob_hsv_low: list[int] = Field(default_factory=lambda: [0, 120, 90], description="Lower HSV bound (OpenCV H in 0..179).")
     blob_hsv_high: list[int] = Field(default_factory=lambda: [12, 255, 255], description="Upper HSV bound.")
@@ -61,6 +90,11 @@ class TrackingConfig(_Base):
     # Constant-velocity Kalman tuning (process/measurement noise).
     kalman_std_weight_position: float = Field(1.0 / 20.0, gt=0, description="Kalman position std weight.")
     kalman_std_weight_velocity: float = Field(1.0 / 160.0, gt=0, description="Kalman velocity std weight.")
+    camera_motion: bool = Field(
+        False, description="Compensate global image translation before association (useful in real games)."
+    )
+    cmc_max_size: int = Field(320, ge=64, description="Downscaled size used for phase-correlation CMC.")
+    cmc_min_response: float = Field(0.1, ge=0.0, le=1.0, description="Minimum phase-correlation response to trust CMC.")
 
 
 class HeadConfig(_Base):
@@ -89,6 +123,9 @@ class TargetConfig(_Base):
     w_distance: float = Field(1.0, ge=0, description="Weight for crosshair distance.")
     w_confidence: float = Field(0.5, ge=0, description="Weight for detection confidence.")
     w_stability: float = Field(0.3, ge=0, description="Weight for track stability (hits).")
+    w_visibility: float = Field(0.3, ge=0, description="Weight for visibility (fewer missed associations).")
+    max_misses: int = Field(8, ge=0, description="Reject candidates with more consecutive missed associations.")
+    min_head_conf: float = Field(0.3, ge=0, le=1.0, description="Reject head estimates below this confidence.")
     switch_margin: float = Field(0.15, ge=0, description="A challenger must beat the current target score by this fraction.")
 
 
@@ -104,6 +141,13 @@ class MathConfig(_Base):
     curve: Literal["linear", "ease_out_quad", "ease_in_out_cubic", "bezier"] = Field(
         "ease_out_quad", description="Easing curve for the 'curve' controller."
     )
+    time_based: bool = Field(
+        True, description="Compensate kp for the actual dt so behaviour does not change with capture FPS."
+    )
+    reference_fps: float = Field(120.0, gt=0, description="Reference FPS at which kp is expressed.")
+    prediction_ms: float = Field(
+        0.0, ge=0, description="Advance the target by its measured velocity before computing the correction."
+    )
     # Calibration: pixels -> degrees -> mouse counts. counts_per_degree <= 0 means uncalibrated.
     fov_h_deg: float = Field(103.0, gt=0, description="Horizontal field of view in degrees (game-specific).")
     fov_v_deg: float | None = Field(
@@ -114,12 +158,17 @@ class MathConfig(_Base):
 
 
 class ControlConfig(_Base):
-    backend: Literal["recording", "game_api"] = Field(
-        "recording", description="Aim sink. 'recording' is a test harness sink; 'game_api' needs the official game API."
+    backend: Literal["recording", "game_api", "http_json"] = Field(
+        "recording", description="Aim sink. 'recording' records only; 'http_json' is a documented reference transport; 'game_api' is reserved for the official game interface."
     )
-    endpoint: str = Field("", description="Official game input endpoint (game_api backend, unvalidated here).")
+    endpoint: str = Field("", description="Game input endpoint for the http_json/game_api backend.")
+    http_timeout_ms: float = Field(250.0, gt=0, description="HTTP command timeout in milliseconds.")
+    auth_token: str = Field("", description="Optional bearer token for the http_json endpoint (protect the config file).")
     max_counts_per_tick: float = Field(2000.0, gt=0, description="Clamp applied to per-tick mouse counts.")
     require_player_hold: bool = Field(True, description="Assist only while the player holds the activation input.")
+    activation_key: str = Field(
+        "mouse_right", description="Read-only activation key/mouse button (mouse_right, shift, f1, ...)."
+    )
 
 
 class PerformanceConfig(_Base):

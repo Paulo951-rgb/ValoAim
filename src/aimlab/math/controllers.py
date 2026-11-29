@@ -31,6 +31,8 @@ class ControllerParams:
     max_step_px: float = 60.0
     max_speed_px_s: float = 4000.0
     curve: str = "ease_out_quad"
+    time_based: bool = False
+    reference_fps: float = 120.0
 
 
 def _mag(x: float, y: float) -> float:
@@ -108,6 +110,22 @@ class Controller(ABC):
     def _reset_state(self) -> None:  # override when the controller is stateful
         pass
 
+    def _kp(self, dt: float) -> float:
+        """Return the per-tick proportional gain, optionally frame-rate compensated.
+
+        ``kp`` is documented as a fraction per tick at ``reference_fps``. When
+        ``time_based`` is enabled the equivalent fraction for an arbitrary ``dt`` is
+        ``1 - (1 - kp) ** (dt * reference_fps)``. This keeps convergence independent
+        of the capture rate instead of making a 144 Hz build twice as aggressive as a
+        60 Hz build.
+        """
+        if not self.p.time_based:
+            return self.p.kp
+        kp = min(max(self.p.kp, 0.0), 0.999999)
+        if dt <= 0.0:
+            return 0.0
+        return 1.0 - (1.0 - kp) ** (dt * self.p.reference_fps)
+
     @abstractmethod
     def _raw_step(self, dx: float, dy: float, dt: float) -> tuple[float, float]:
         """Return the raw (unclamped) step for this tick."""
@@ -128,7 +146,8 @@ class PController(Controller):
     kind = ControllerKind.P
 
     def _raw_step(self, dx: float, dy: float, dt: float) -> tuple[float, float]:
-        return self.p.kp * dx, self.p.kp * dy
+        kp = self._kp(dt)
+        return kp * dx, kp * dy
 
 
 class PIDController(Controller):
@@ -151,8 +170,9 @@ class PIDController(Controller):
         else:
             ddx = ddy = 0.0
         self._prev_err = (dx, dy)
-        rx = self.p.kp * dx + self.p.ki * self._ix + self.p.kd * ddx
-        ry = self.p.kp * dy + self.p.ki * self._iy + self.p.kd * ddy
+        kp = self._kp(dt)
+        rx = kp * dx + self.p.ki * self._ix + self.p.kd * ddx
+        ry = kp * dy + self.p.ki * self._iy + self.p.kd * ddy
         return rx, ry
 
 

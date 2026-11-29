@@ -33,6 +33,38 @@ def select_providers() -> list[str]:
     return ordered
 
 
+_ALIASES = {
+    "cpu": "CPUExecutionProvider",
+    "cuda": "CUDAExecutionProvider",
+    "tensorrt": "TensorrtExecutionProvider",
+    "dml": "DmlExecutionProvider",
+    "directml": "DmlExecutionProvider",
+    "openvino": "OpenVINOExecutionProvider",
+}
+
+
+def resolve_provider_chain(preference: str = "") -> list[str]:
+    """Resolve ``auto``/``cpu``/``cuda``/``dml``/... to an available ORT chain.
+
+    An explicit provider that the runtime does not report raises ``ValueError``
+    instead of silently falling back to CPU. ``auto`` keeps the normal preference
+    order and always ends with CPU when available.
+    """
+    preference = (preference or "").strip().lower()
+    if preference in ("", "auto"):
+        return select_providers()
+    target = _ALIASES.get(preference)
+    if target is None:
+        raise ValueError(f"unknown inference provider preference {preference!r}")
+    available = available_inference_providers()
+    if target not in available:
+        raise ValueError(f"inference provider {target} is not available; available={available}")
+    chain = [target]
+    if target != "CPUExecutionProvider" and "CPUExecutionProvider" in available:
+        chain.append("CPUExecutionProvider")
+    return chain
+
+
 def describe_hardware() -> dict[str, object]:
     vm = psutil.virtual_memory()
     return {

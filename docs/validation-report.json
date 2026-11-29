@@ -1,10 +1,10 @@
 {
   "meta": {
-    "timestamp": "2026-11-29T13:06:51Z",
-    "git_sha": "62b1f27789b4ccfbfd321a4da327be312be7a823",
+    "timestamp": "2026-11-29T13:39:30Z",
+    "git_sha": "febf4753b361c9a4252c2b40c0ac493a0f218bcf",
     "git_dirty": false,
     "version": "0.1.0",
-    "config_hash": "96b3ccf987028e9d19c8b43ce7c95165c800c42b55f424824dcff6208a8c5ea9",
+    "config_hash": "29d4842d468860e994309353c8219dbfd2b065ccc3f860d0a7ec7268f4d7fe12",
     "config": {
       "version": 1,
       "capture": {
@@ -15,19 +15,47 @@
         "replay_path": "",
         "loop": true,
         "stale_ms": 1000.0,
-        "window_title": ""
+        "window_title": "",
+        "capture_region": [],
+        "capture_timeout_ms": 1000.0,
+        "monitor_index": 0,
+        "device_index": 0,
+        "output_index": 0,
+        "cursor_capture": false,
+        "draw_border": false
       },
       "detection": {
         "backend": "color_blob",
+        "task": "detect",
         "conf_threshold": 0.35,
         "nms_iou": 0.5,
         "model_path": "",
         "input_size": 640,
+        "provider": "",
         "class_names": [
           "person"
         ],
         "class_ids": [
           0
+        ],
+        "keypoint_names": [
+          "nose",
+          "left_eye",
+          "right_eye",
+          "left_ear",
+          "right_ear",
+          "left_shoulder",
+          "right_shoulder",
+          "left_elbow",
+          "right_elbow",
+          "left_wrist",
+          "right_wrist",
+          "left_hip",
+          "right_hip",
+          "left_knee",
+          "right_knee",
+          "left_ankle",
+          "right_ankle"
         ],
         "blob_hsv_low": [
           0,
@@ -50,7 +78,10 @@
         "max_lost_ms": 1000.0,
         "min_hits": 3,
         "kalman_std_weight_position": 0.05,
-        "kalman_std_weight_velocity": 0.00625
+        "kalman_std_weight_velocity": 0.00625,
+        "camera_motion": false,
+        "cmc_max_size": 320,
+        "cmc_min_response": 0.1
       },
       "head": {
         "mode": "anatomical",
@@ -71,6 +102,9 @@
         "w_distance": 1.0,
         "w_confidence": 0.5,
         "w_stability": 0.3,
+        "w_visibility": 0.3,
+        "max_misses": 8,
+        "min_head_conf": 0.3,
         "switch_margin": 0.15
       },
       "math": {
@@ -83,6 +117,9 @@
         "max_step_px": 60.0,
         "max_speed_px_s": 4000.0,
         "curve": "ease_out_quad",
+        "time_based": true,
+        "reference_fps": 120.0,
+        "prediction_ms": 0.0,
         "fov_h_deg": 103.0,
         "fov_v_deg": null,
         "counts_per_degree": 30.0
@@ -90,8 +127,11 @@
       "control": {
         "backend": "recording",
         "endpoint": "",
+        "http_timeout_ms": 250.0,
+        "auth_token": "",
         "max_counts_per_tick": 2000.0,
-        "require_player_hold": true
+        "require_player_hold": true,
+        "activation_key": "mouse_right"
       },
       "performance": {
         "analysis_fps": 120.0,
@@ -136,8 +176,8 @@
     }
   },
   "summary": {
-    "total": 27,
-    "passed": 27,
+    "total": 32,
+    "passed": 32,
     "failed": 0
   },
   "checks": [
@@ -187,6 +227,42 @@
       "detail": ""
     },
     {
+      "module": "math",
+      "name": "fps_independent_gain",
+      "expected": "60Hz ~= 144Hz",
+      "tolerance": "0.01px",
+      "measured": "60Hz=0.000000, 144Hz=0.000000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "calibration",
+      "name": "slope",
+      "expected": "40 counts/deg",
+      "tolerance": "1e-6",
+      "measured": "40.000000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "calibration",
+      "name": "fit_quality",
+      "expected": "r2=1",
+      "tolerance": "1e-9",
+      "measured": "1.000000000",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "control",
+      "name": "read_only_activation",
+      "expected": "pressed=True",
+      "tolerance": "exact",
+      "measured": "pressed=True",
+      "passed": true,
+      "detail": ""
+    },
+    {
       "module": "tracking",
       "name": "single_id_stable",
       "expected": "1 unique id",
@@ -201,6 +277,15 @@
       "expected": "same id",
       "tolerance": "exact",
       "measured": "same=True",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "module": "tracking",
+      "name": "camera_motion",
+      "expected": "dx~6, dy~-4",
+      "tolerance": "0.5px",
+      "measured": "dx=5.99, dy=-3.97",
       "passed": true,
       "detail": ""
     },

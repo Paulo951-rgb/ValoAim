@@ -5,10 +5,13 @@ from aimlab.contracts import Frame
 from aimlab.detection.color_blob import ColorBlobDetector
 from aimlab.detection.yolo_onnx import (
     YoloOnnxDetector,
+    YoloPoseOnnxDetector,
     clip_boxes,
     decode_yolov8,
+    decode_yolov8_pose,
     nms,
     scale_boxes,
+    scale_keypoints,
 )
 from aimlab.errors import DetectionError
 from aimlab.sim.scene import Bot, SyntheticScene
@@ -107,3 +110,27 @@ def test_clip_boxes_to_frame():
 def test_yolo_rejects_out_of_range_class_id():
     with pytest.raises(DetectionError):
         YoloOnnxDetector("model.onnx", 640, 0.25, 0.5, ["person"], class_ids=[1])
+
+
+def test_yolo_pose_decode_channel_major():
+    pred = np.zeros((56, 2), dtype=float)
+    pred[:4, 0] = [100, 50, 40, 20]
+    pred[4, 0] = 0.9
+    pred[5:, 0] = 1.0
+    xyxy, scores, cls, kpts = decode_yolov8_pose(pred, conf_thr=0.5)
+    assert xyxy[0].tolist() == pytest.approx([80, 40, 120, 60])
+    assert scores.tolist() == pytest.approx([0.9])
+    assert cls.tolist() == [0]
+    assert kpts.shape == (1, 17, 3)
+    assert kpts[0, 0].tolist() == pytest.approx([1.0, 1.0, 1.0])
+
+
+def test_scale_keypoints_to_original():
+    kpts = np.array([[[10.0, 20.0, 0.9]]], dtype=float)
+    out = scale_keypoints(kpts, ratio=0.5, pad=(10, 20))
+    assert out[0, 0].tolist() == pytest.approx([0.0, 0.0, 0.9])
+
+
+def test_pose_detector_requires_model():
+    with pytest.raises(DetectionError):
+        YoloPoseOnnxDetector("", 640, 0.25, 0.5, ["person"]).open()

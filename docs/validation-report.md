@@ -1,11 +1,11 @@
 # Validation report
 
-- Timestamp: 2026-11-29T13:06:51Z
-- Version: 0.1.0  (git 62b1f27789b4)
-- Config hash: 96b3ccf987028e9d19c8b43ce7c95165c800c42b55f424824dcff6208a8c5ea9
+- Timestamp: 2026-11-29T13:39:30Z
+- Version: 0.1.0  (git febf4753b361)
+- Config hash: 29d4842d468860e994309353c8219dbfd2b065ccc3f860d0a7ec7268f4d7fe12
 - Platform: Linux-6.8.0-1055-gke-x86_64-with-glibc2.41
 
-**Summary: 27/27 passed, 0 failed.**
+**Summary: 32/32 passed, 0 failed.**
 
 | Module | Check | Expected | Tolerance | Measured | Result |
 |---|---|---|---|---|---|
@@ -14,8 +14,13 @@
 | math | p_convergence | converged, final<1px | - | converged=True, final=0.0000 | PASS |
 | math | p_overshoot | 0.0 | 1e-6 | 0.000000 | PASS |
 | math | pixel_to_counts | 50.0 | 1e-6 | 50.000000 | PASS |
+| math | fps_independent_gain | 60Hz ~= 144Hz | 0.01px | 60Hz=0.000000, 144Hz=0.000000 | PASS |
+| calibration | slope | 40 counts/deg | 1e-6 | 40.000000 | PASS |
+| calibration | fit_quality | r2=1 | 1e-9 | 1.000000000 | PASS |
+| control | read_only_activation | pressed=True | exact | pressed=True | PASS |
 | tracking | single_id_stable | 1 unique id | exact | 1 ids | PASS |
 | tracking | occlusion_reappearance | same id | exact | same=True | PASS |
+| tracking | camera_motion | dx~6, dy~-4 | 0.5px | dx=5.99, dy=-3.97 | PASS |
 | tracking | two_targets_two_ids | 2 ids | exact | 2 ids | PASS |
 | head | anatomical_offset | y=171.20 | 1e-6 | y=171.200000 | PASS |
 | head | low_conf_rejected | head absent | - | has_head=False | PASS |

@@ -20,6 +20,7 @@ class AimParams:
     fov_h_deg: float = 103.0
     fov_v_deg: float | None = None
     counts_per_degree: float = 0.0
+    prediction_ms: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +90,13 @@ class AimEngine:
         t_capture: float,
         dt: float,
         stale: bool = False,
+        head_vx: float = 0.0,
+        head_vy: float = 0.0,
     ) -> AimResult:
+        if self.params.prediction_ms > 0.0:
+            lead_s = self.params.prediction_ms / 1000.0
+            head_x = head_x + head_vx * lead_s
+            head_y = head_y + head_vy * lead_s
         dx, dy, dist = compute_error(crosshair_x, crosshair_y, head_x, head_y)
         if stale:
             corr = AimCorrection(dx=dx, dy=dy, dist=dist, t_capture=t_capture,
