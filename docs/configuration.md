@@ -30,7 +30,7 @@ sauvegarde.
 | Source de capture | auto | auto / écran / vidéo / synthétique |
 | Chemin vidéo | vide | fichier, dossier d'images ou flux |
 | Titre de fenêtre | vide | capture d'une fenêtre précise sous Windows |
-| Zone de capture | vide | `left,top,right,bottom` |
+| Zone de capture | vide | `left,top,right,bottom` ; désactive le merge natif (coordonnées non alignables) |
 | Âge maximal d'image | 100 ms | au-delà, l'image est ignorée |
 | Correction max par tick | 1,5° | borne dure de l'assistance |
 | Intervalle de tir | 120 ms | borne minimale ; le jeu peut imposer plus |

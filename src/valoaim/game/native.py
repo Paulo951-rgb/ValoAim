@@ -8,6 +8,7 @@ detection keeps ``is_enemy=None`` (unknown team), never an invented enemy status
 from __future__ import annotations
 
 from valoaim.contracts import BBox, Detection, HeadEstimate, HeadMethod, Point
+from valoaim.coordinates import ViewportTransform
 from valoaim.detection.model_registry import VALORANT_CLASSES
 from valoaim.game.protocol import GameActor, GameState
 
@@ -21,18 +22,35 @@ def _class_fields(name: str) -> tuple[int, str]:
     return -1, "unknown"
 
 
-def actor_to_detection(actor: GameActor, state: GameState) -> Detection | None:
+def _transform(state: GameState, frame_size: tuple[int, int] | None) -> ViewportTransform | None:
+    if frame_size is None:
+        return None
+    return ViewportTransform(
+        viewport_width=state.camera.width,
+        viewport_height=state.camera.height,
+        frame_width=int(frame_size[0]),
+        frame_height=int(frame_size[1]),
+    )
+
+
+def actor_to_detection(
+    actor: GameActor, state: GameState, frame_size: tuple[int, int] | None = None
+) -> Detection | None:
     box = actor.screen_box
     try:
         clipped = box.clipped(state.camera.width, state.camera.height)
     except Exception:
         return None
+    transform = _transform(state, frame_size)
+    if transform is not None:
+        clipped = transform.box_to_frame(clipped)
     class_id, class_name = _class_fields(actor.class_name)
     native_head = None
     if actor.head_confidence > 0.0:
+        head = transform.viewport_to_frame(actor.head_screen) if transform else actor.head_screen
         native_head = HeadEstimate(
-            x=actor.head_screen.x,
-            y=actor.head_screen.y,
+            x=head.x,
+            y=head.y,
             confidence=actor.head_confidence,
             method=HeadMethod.NATIVE,
             authoritative=True,
@@ -53,20 +71,29 @@ def actor_to_detection(actor: GameActor, state: GameState) -> Detection | None:
     )
 
 
-def detections_from_state(state: GameState) -> list[Detection]:
+def detections_from_state(
+    state: GameState, frame_size: tuple[int, int] | None = None
+) -> list[Detection]:
     """Native-only mode: every actor with an on-screen box becomes a detection."""
     out: list[Detection] = []
     for actor in state.actors:
-        detection = actor_to_detection(actor, state)
+        detection = actor_to_detection(actor, state, frame_size)
         if detection is not None:
             out.append(detection)
     return out
 
 
-def merge_native(detections: list[Detection], state: GameState) -> list[Detection]:
-    """Attach native identity/team/head to CV detections by best IoU match."""
+def merge_native(
+    detections: list[Detection], state: GameState, frame_size: tuple[int, int] | None = None
+) -> list[Detection]:
+    """Attach native identity/team/head to CV detections by best IoU match.
+
+    ``frame_size`` maps viewport coordinates to the captured frame. Without it,
+    the two coordinate spaces are assumed identical.
+    """
     if not state.actors:
         return detections
+    transform = _transform(state, frame_size)
     available = list(state.actors)
     merged: list[Detection] = []
     for detection in detections:
@@ -74,7 +101,9 @@ def merge_native(detections: list[Detection], state: GameState) -> list[Detectio
         best_iou = 0.0
         for actor in available:
             try:
-                overlap = detection.bbox.iou(actor.screen_box)
+                raw_box = actor.screen_box.clipped(state.camera.width, state.camera.height)
+                actor_box = transform.box_to_frame(raw_box) if transform else raw_box
+                overlap = detection.bbox.iou(actor_box)
             except Exception:
                 continue
             if overlap > best_iou:
@@ -89,9 +118,10 @@ def merge_native(detections: list[Detection], state: GameState) -> list[Detectio
             class_id, class_name = detection.class_id, detection.class_name
         native_head = None
         if best.head_confidence > 0.0:
+            head = transform.viewport_to_frame(best.head_screen) if transform else best.head_screen
             native_head = HeadEstimate(
-                x=best.head_screen.x,
-                y=best.head_screen.y,
+                x=head.x,
+                y=head.y,
                 confidence=best.head_confidence,
                 method=HeadMethod.NATIVE,
                 authoritative=True,

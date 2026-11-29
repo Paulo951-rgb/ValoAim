@@ -91,7 +91,7 @@ contrat, **pas** le plugin Unreal.
 QT_QPA_PLATFORM=offscreen python -m pytest tests/valoaim -q
 ```
 
-126 tests réels : détection (modèle ONNX réel inclus), tracking, tête, ciblage,
+134 tests réels : détection (modèle ONNX réel inclus), tracking, tête, ciblage,
 assistance, tir, protocole, simulateur, application, capture, métriques, GUI.
 
 ## Ligne de commande
@@ -109,6 +109,7 @@ python -m valoaim gui
 
 ## Documentation
 
+- [Index de la documentation](docs/README.md)
 - [Audit de refonte](docs/rebuild-audit.md)
 - [Architecture v2](docs/architecture-v2.md)
 - [Protocole `valoaim.game.v2`](docs/game-protocol-v2.md)

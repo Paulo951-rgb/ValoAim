@@ -11,6 +11,10 @@ environnement réel n'est pas déclarée opérationnelle.
   dans votre jeu. Le simulateur Python ne prouve que le protocole.
 - Aucun test contre un vrai jeu, un vrai camp d'entraînement ou de vrais bots.
 - Aucun backend de capture Windows validé ici (WGC/DXGI non exécutés).
+- Capture d'une zone (crop) : le merge des acteurs natifs est désactivé car
+  l'origine du viewport dans la zone n'est pas connue. Utilisez une capture plein
+  viewport pour l'assistance native. La capture d'une fenêtre est mise à l'échelle
+  en supposant que le client de fenêtre correspond au viewport du jeu.
 - Le tir automatique n'a été validé que contre le simulateur et les tests
   unitaires, jamais contre le système d'arme réel du jeu.
 

@@ -244,7 +244,7 @@ Cette section remplace les estimations de la phase 1 par l'état livré.
 | Assistance | bornée, progressive, arrêt immédiat, tests |
 | Tir | entraînement uniquement, cadence/munitions, tests simulateur |
 | Plugin Unreal | source complète fournie, **non compilée ni testée** |
-| Tests | 126 tests v2, tous verts dans le conteneur |
+| Tests | 134 tests v2, tous verts dans le conteneur |
 | Mesures | voir `docs/performance-report.md` |
 | Limites | voir `docs/known-limitations.md` |
 

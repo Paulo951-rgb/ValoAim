@@ -53,6 +53,7 @@ class AssistController:
 
     def reset(self) -> None:
         self._smoother = _Smoother()
+        self.corrections_requested = 0
 
     def _invalidate(self) -> None:
         self._smoother = _Smoother()

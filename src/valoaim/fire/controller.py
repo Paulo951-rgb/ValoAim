@@ -29,6 +29,7 @@ class TrainingFireController:
 
     def reset(self) -> None:
         self._last_fire = None
+        self.shots_requested = 0
 
     def update(
         self,

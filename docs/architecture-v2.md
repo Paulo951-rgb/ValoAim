@@ -41,6 +41,11 @@ Règles :
 
 ## 2. Contrats de données (`valoaim.contracts`)
 
+Module `coordinates.py` : transformations explicites viewport ↔ frame ↔ écran et
+pixels → degrés. `merge_native` remet les boîtes natives à l'échelle de l'image
+capturée ; une capture de zone (crop) est exclue du merge natif car son origine
+viewport n'est pas connue.
+
 Conventions (identiques à l'ancien dépôt, conservées) :
 
 - Coordonnées image : origine **en haut à gauche**, x vers la droite, y vers le

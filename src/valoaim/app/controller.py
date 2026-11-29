@@ -395,8 +395,8 @@ class ApplicationController:
         t_det0 = time.perf_counter()
         detections: list[Detection] = self.engine.detect(frame)
         t_det1 = time.perf_counter()
-        if game_state is not None:
-            detections = merge_native(detections, game_state)
+        if game_state is not None and not self.settings.capture_region:
+            detections = merge_native(detections, game_state, frame.size)
         tracks = self.tracker.step(detections, frame.t_capture, frame.size)
         for track in tracks:
             self.head.update(track, frame.size)

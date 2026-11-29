@@ -106,6 +106,7 @@ class _TrackState:
 
     def miss(self) -> None:
         self.missed += 1
+        self.native_head = None
         if self.phase is TrackPhase.CONFIRMED:
             self.phase = TrackPhase.LOST
         elif self.phase is TrackPhase.TENTATIVE:
