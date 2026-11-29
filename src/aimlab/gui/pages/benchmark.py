@@ -167,6 +167,14 @@ class BenchmarkPage(Page):
         self.csv_button.setEnabled(bool(results))
         self.html_button.setEnabled(bool(results))
 
+    def on_close(self) -> None:
+        if self._worker is not None:
+            self._worker.request_stop()
+        thread = self._thread
+        if thread is not None and thread.isRunning():
+            thread.quit()
+            thread.wait(2000)
+
     def _cleanup(self) -> None:
         thread = self._thread
         self._thread = None

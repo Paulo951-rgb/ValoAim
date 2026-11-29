@@ -124,3 +124,32 @@ def test_shape_completion_needs_history():
     est = _est()
     out = est.update(mk_track(cx=428.5, cy=382, w=57, h=98, conf=0.97))
     assert out.head_y == pytest.approx(333.0 + 0.14 * 98, abs=1.0)
+
+
+def test_native_head_is_authoritative_and_not_smoothed():
+    from aimlab.contracts import Track, TrackState
+    from aimlab.head.estimator import HeadEstimator, HeadParams
+
+    track = Track(
+        track_id=1, x=100, y=100, w=40, h=80, conf=0.9,
+        state=TrackState.CONFIRMED, t_capture=0.0, age=5, hits=5, misses=0,
+        native_head_x=123.0, native_head_y=77.0, native_head_conf=0.95,
+    )
+    out = HeadEstimator(HeadParams(mode="anatomical", min_conf=0.3)).update(track)
+    assert out.head_x == 123.0
+    assert out.head_y == 77.0
+    assert out.head_conf == 0.95
+
+
+def test_low_confidence_native_head_falls_back_to_cv():
+    from aimlab.contracts import Track, TrackState
+    from aimlab.head.estimator import HeadEstimator, HeadParams
+
+    track = Track(
+        track_id=1, x=100, y=100, w=40, h=80, conf=0.9,
+        state=TrackState.CONFIRMED, t_capture=0.0, age=5, hits=5, misses=0,
+        native_head_x=123.0, native_head_y=77.0, native_head_conf=0.1,
+    )
+    out = HeadEstimator(HeadParams(mode="anatomical", min_conf=0.3)).update(track)
+    assert out.has_head
+    assert out.head_x != 123.0

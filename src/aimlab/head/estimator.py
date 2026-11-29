@@ -124,6 +124,18 @@ class HeadEstimator:
         return hx, hy, track.conf
 
     def update(self, track: Track, keypoints: dict[str, tuple[float, float, float]] | None = None) -> Track:
+        # A native game projection is authoritative: never replace it with an
+        # anatomical guess. A low-confidence native head is rejected explicitly.
+        if track.native_head_x is not None and track.native_head_y is not None:
+            if track.native_head_conf >= self.p.min_conf:
+                return replace(
+                    track,
+                    head_x=track.native_head_x,
+                    head_y=track.native_head_y,
+                    head_conf=track.native_head_conf,
+                )
+            if track.native_head_authoritative:
+                return replace(track, head_x=None, head_y=None, head_conf=0.0)
         shape = self._shape.setdefault(
             track.track_id, deque(maxlen=max(3, self.p.shape_history))
         )

@@ -140,6 +140,11 @@ class ConfigPage(Page):
             widget.setChecked(bool(value))
             widget.setToolTip(description)
             return _Editor(path, "bool", widget)
+        if base is int and optional:
+            widget = QLineEdit("" if value is None else str(value))
+            widget.setPlaceholderText("empty = null")
+            widget.setToolTip(description + " Empty means null.")
+            return _Editor(path, "optional_int", widget, True)
         if base is int:
             widget = QSpinBox()
             widget.setRange(-1_000_000, 1_000_000)
@@ -182,7 +187,7 @@ class ConfigPage(Page):
             editor.widget.setValue(int(value) if value is not None else 0)  # type: ignore[attr-defined]
         elif editor.kind == "float":
             editor.widget.setValue(float(value) if value is not None else 0.0)  # type: ignore[attr-defined]
-        elif editor.kind == "optional_float":
+        elif editor.kind in ("optional_float", "optional_int"):
             editor.widget.setText("" if value is None else str(value))  # type: ignore[attr-defined]
         else:
             editor.widget.setText("" if value is None else str(value))  # type: ignore[attr-defined]
@@ -217,6 +222,9 @@ class ConfigPage(Page):
             elif editor.kind == "optional_float":
                 text = widget.text().strip()  # type: ignore[attr-defined]
                 value = None if text == "" else float(text)
+            elif editor.kind == "optional_int":
+                text = widget.text().strip()  # type: ignore[attr-defined]
+                value = None if text == "" else int(text)
             else:
                 text = widget.text().strip()  # type: ignore[attr-defined]
                 if editor.optional and text == "":

@@ -7,9 +7,11 @@ performance instrumentation and a PySide6 GUI.
 
 The project is deliberately **game-agnostic**. It does not contain a Valorant,
 Roblox or other commercial-game aimbot, does not bypass anti-cheat, and does not
-synthesise game input. The only movement sink implemented here is a documented local
-HTTP reference transport for a developer-controlled harness. A real game adapter is
-out of scope unless the game's owner publishes and authorises an input API.
+synthesise game input. Movement leaves only through an explicitly configured
+`AimSink`: a recording sink, a local HTTP reference harness, or the documented
+`aimlab.unreal.v1` bridge. The Unreal plugin itself must be implemented and validated
+by the game's developers; this repository ships the Python client, native actor
+detector, bounded degree sink and a protocol simulator.
 
 ## What is real and measured here
 
@@ -29,9 +31,11 @@ out of scope unless the game's owner publishes and authorises an input API.
 | Target selection | **Implemented, tested** | nearest / zone / auto, confidence, visibility, lock |
 | Math engine | **Implemented, tested** | P, PID, interpolation, curve controllers |
 | Player-held activation | **Implemented, tested off Windows** | read-only key reader; no fire path exists |
-| Aim sink | **Recording + local HTTP reference** | `aimlab e2e` moves a local harness crosshair |
+| Aim sink | **Recording + local HTTP reference + Unreal client** | `aimlab e2e` moves a local harness crosshair; `aimlab e2e-unreal` moves the protocol simulator crosshair |
+| Unreal native detector | **Implemented, tested against simulator** | `unreal_native` consumes exact actors; no pixel guessing |
+| Unreal bridge plugin (game side) | **Reference contract only** | `docs/13-unreal-integration.md`; not compiled or run in the real game |
 | Metrics | **Implemented, measured** | capture/detect/total latency P50/P95/P99, FPS, CPU, RAM, NVML GPU/VRAM when available |
-| GUI | **Implemented, tested offscreen** | 11 pages, live preview, model picker, window picker, analysis export, benchmark |
+| GUI | **Implemented, tested offscreen** | 12 pages, live preview, model picker, window picker, Unreal bridge, analysis export, benchmark |
 | Offline analysis | **Implemented, tested** | annotated image/video + JSON report, no input injection |
 | Packaging | **PyInstaller spec + Windows scripts** | not built/validated on a Windows 11 machine here |
 
@@ -95,6 +99,10 @@ video/image, press **Analyze file → report**.
 | `python -m aimlab.cli run static --frames 300` | One scenario, printed report |
 | `python -m aimlab.cli hardware` / `doctor` | Runtime/providers and Windows capture/ONNX/Qt prerequisites |
 | `python -m aimlab.cli e2e --frames 120` | Pipeline → local HTTP sink → harness; proves transport, not a game |
+| `python -m aimlab.cli e2e-unreal --frames 60` | Pipeline → Unreal client → protocol simulator; proves the native command path, not the game |
+| `python -m aimlab.cli serve-unreal-sim --port 7777` | Local `aimlab.unreal.v1` protocol simulator |
+| `python -m aimlab.cli dataset validate/export ...` | Validate annotations or export deterministic YOLO splits |
+| `python -m aimlab.cli profile balanced\|performance\|eco` | Apply explicit performance knobs |
 | `python -m aimlab.cli serve-harness --port 8765` | Local reference endpoint for the `http_json` sink |
 | `python -m aimlab.gui` | Desktop application |
 | `python scripts/benchmark_real.py --model ... --video ...` | Reproducible real-model benchmark at 320/480/640 |
@@ -104,8 +112,9 @@ video/image, press **Analyze file → report**.
 
 ```
 FrameSource ──► Frame ──► Detector ──► Tracker ──► HeadEstimator
-(image/video/               (blob,       (Kalman +    (anatomical or
- synthetic/WGC/DXGI)        YOLO ONNX)   ByteTrack)   pose keypoints)
+(image/video/               (blob,       (Kalman +    (anatomical, pose
+ synthetic/WGC/DXGI/         YOLO ONNX/   ByteTrack)    or native head)
+ Unreal native state)        Unreal)
                                                    │
                     TargetSelector ◄───────────────┘
                            │
@@ -113,7 +122,7 @@ FrameSource ──► Frame ──► Detector ──► Tracker ──► HeadE
                            │
                     AimEngine (P/PID/interp/curve)
                            │
-                    AimSink (recording | local HTTP reference)
+                    AimSink (recording | local HTTP | Unreal bounded degrees)
 ```
 
 Capture and processing are asynchronous through a latest-wins bounded slot; frames
@@ -165,8 +174,11 @@ the effective configuration. Important generic fields:
   `openvino`);
 - `performance.intra_op_threads`, `inter_op_threads`, `execution_mode`,
   `graph_optimization`;
-- `capture.source` (`replay`, `wgc`, `dxgi`, `synthetic`), `capture_region`,
-  `window_title`, `monitor_index`;
+- `capture.source` (`replay`, `wgc`, `dxgi`, `synthetic`, `unreal`),
+  `capture_region`, `window_title`, `monitor_index` (1-based, `null` = primary);
+- `unreal.endpoint`, `unreal.auth_token`, `unreal.allow_remote`,
+  `unreal.require_training_mode`, `unreal.max_deg_per_tick`;
+- `target.require_enemy`, `target.include_classes`, `target.exclude_classes`;
 - tracking/head/target/math/control parameters.
 
 ## Known limitations
@@ -174,8 +186,9 @@ the effective configuration. Important generic fields:
 1. **No Windows execution here.** WGC/DXGI adapters and the packaged `.exe` are
    implemented but not validated on Windows 11; they raise explicit errors rather
    than fabricating frames.
-2. **No game input adapter.** Aim corrections can only be recorded or sent to the
-   local HTTP reference harness. No commercial game is targeted.
+2. **No validated game plugin.** Aim corrections can be recorded, sent to the local
+   HTTP harness, or sent through the documented Unreal bridge. The game-side plugin
+   is a reference contract only and has not been compiled/run against the real game.
 3. **YOLOv5 has no real-model test.** The decoder is unit-tested; supply a YOLOv5
    ONNX file to validate it end to end.
 4. **Pose model input is fixed at 640** in the tested export. AimLab detects and
@@ -198,12 +211,14 @@ src/aimlab/
   contracts.py errors.py clock.py geometry.py meta.py system.py pipeline.py runner.py cli.py
   analysis.py models.py
   config/ capture/ detection/ preprocess/ sim/ tracking/ head/ target/ math/
-  control/ metrics/ state/ validation/ benchmark/ logging/ gui/
+  control/ metrics/ state/ validation/ benchmark/ logging/ gui/ unreal/ harness/
 tests/unit  tests/synthetic  tests/replay  tests/gui  tests/integration
 models/  config/default.yaml  docs/  benchmarks/  scripts/  packaging/
 ```
 
 See `docs/08-final-status.md` for the precise done/not-done matrix,
+`docs/13-unreal-integration.md` for the native bridge contract, and
+`docs/14-audit-corrections.md` for the correction audit,
 `docs/11-generic-vision-analysis.md` for the generic analysis workflow,
 `docs/09-gui-desktop.md` for the GUI, and `docs/10-packaging-windows.md` for Windows
 packaging.

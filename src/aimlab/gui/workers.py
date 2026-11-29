@@ -88,8 +88,8 @@ class RunWorker(QObject):
         if self.source_name == "synthetic":
             scenario = build_scenario(self.scenario_name)
             return make_source(cfg, scene=scenario.scene, max_frames=self.max_frames,
-                               on_frame=scenario.on_frame)
-        return make_source(cfg, max_frames=self.max_frames)
+                               on_frame=scenario.on_frame, unreal=self.cfg.unreal)
+        return make_source(cfg, max_frames=self.max_frames, unreal=self.cfg.unreal)
 
     @Slot()
     def run(self) -> None:
@@ -154,6 +154,44 @@ class AnalysisWorker(QObject):
         except Exception as exc:  # noqa: BLE001
             _log.exception("analysis failed")
             self.error.emit(f"{type(exc).__name__}: {exc}")
+
+
+class UnrealProbeWorker(QObject):
+    """Probe the Unreal bridge without sending any aim command."""
+
+    finished = Signal(object)
+    error = Signal(str)
+
+    def __init__(self, cfg) -> None:
+        super().__init__()
+        self.cfg = cfg.model_copy(deep=True)
+
+    @Slot()
+    def run(self) -> None:
+        from aimlab.unreal.client import UnrealLink
+
+        link = UnrealLink(
+            self.cfg.endpoint,
+            auth_token=self.cfg.auth_token,
+            timeout_ms=self.cfg.timeout_ms,
+            allow_remote=self.cfg.allow_remote,
+            require_training_mode=self.cfg.require_training_mode,
+            max_deg_per_tick=self.cfg.max_deg_per_tick,
+        )
+        try:
+            hello = link.hello()
+            snap = link.state()
+            latency = link.heartbeat()
+            self.finished.emit({
+                "hello": hello,
+                "snapshot": snap,
+                "heartbeat_ms": latency,
+            })
+        except Exception as exc:  # noqa: BLE001 - shown with context in the GUI
+            _log.exception("Unreal probe failed")
+            self.error.emit(f"{type(exc).__name__}: {exc}")
+        finally:
+            link.close()
 
 
 class BenchmarkWorker(QObject):

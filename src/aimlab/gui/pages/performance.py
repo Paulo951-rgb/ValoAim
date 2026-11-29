@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtWidgets import QGridLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QWidget
 
 from aimlab.gui.controller import AimLabController
 from aimlab.gui.pages.base import Page
 from aimlab.gui.widgets import Card, PlotSeries, ResponsePlot
+from aimlab.optimization import apply_profile
 
 
 class PerformancePage(Page):
@@ -19,6 +20,18 @@ class PerformancePage(Page):
             controller,
             parent,
         )
+        profiles = QHBoxLayout()
+        profiles.addWidget(QLabel("Explicit profile:"))
+        for name, label in (("balanced", "Balanced"), ("performance", "Performance"), ("eco", "Eco")):
+            button = QPushButton(label)
+            button.clicked.connect(lambda _checked=False, n=name: self._apply_profile(n))
+            profiles.addWidget(button)
+        profiles.addStretch(1)
+        self.profile_status = QLabel(f"current: {controller.cfg.performance.profile}")
+        self.profile_status.setObjectName("muted")
+        profiles.addWidget(self.profile_status)
+        self.body.addLayout(profiles)
+
         grid = QGridLayout()
         grid.setSpacing(10)
         specs = [
@@ -44,6 +57,18 @@ class PerformancePage(Page):
         self._started = time.monotonic()
         self._history: list[tuple[float, float]] = []
         controller.stats.connect(self._on_stats)
+
+    def _apply_profile(self, name: str) -> None:
+        if self.controller.running:
+            QMessageBox.warning(self, "Run active",
+                                "Stop the pipeline before changing the performance profile.")
+            return
+        try:
+            cfg = apply_profile(self.controller.cfg, name)
+            self.controller.set_config(cfg, save=True)
+            self.profile_status.setText(f"current: {name} (saved)")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Cannot apply profile", str(exc))
 
     def _on_stats(self, snap, _result) -> None:
         self.cards["capture_fps"].set_value(f"{snap.capture_fps:.1f}")

@@ -35,6 +35,9 @@ class TargetParams:
     max_misses: int = 8
     min_head_conf: float = 0.3
     switch_margin: float = 0.15
+    require_enemy: bool = False
+    include_classes: tuple[str, ...] = ()
+    exclude_classes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +74,14 @@ class TargetSelector:
         candidates: list[_Candidate] = []
         for tr in tracks:
             if tr.state != TrackState.CONFIRMED or not tr.has_head:
+                continue
+            if tr.is_enemy is False:
+                continue
+            if self.p.require_enemy and tr.is_enemy is not True:
+                continue
+            if self.p.include_classes and tr.class_name not in self.p.include_classes:
+                continue
+            if tr.class_name in self.p.exclude_classes:
                 continue
             if tr.head_conf < self.p.min_head_conf or tr.misses > self.p.max_misses:
                 continue

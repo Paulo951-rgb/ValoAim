@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -60,6 +62,15 @@ class TargetPage(Page):
         self.min_head_spin = self._spin(cfg.min_head_conf, 0, 1, "")
         self.min_head_spin.setSingleStep(0.05)
         form.addRow("Min head confidence", self.min_head_spin)
+        self.require_enemy_check = QCheckBox("Only explicitly marked enemies")
+        self.require_enemy_check.setChecked(cfg.require_enemy)
+        form.addRow("", self.require_enemy_check)
+        self.include_classes_edit = QLineEdit(", ".join(cfg.include_classes))
+        self.include_classes_edit.setPlaceholderText("CV class allowlist, comma separated (empty = all)")
+        form.addRow("Include classes", self.include_classes_edit)
+        self.exclude_classes_edit = QLineEdit(", ".join(cfg.exclude_classes))
+        self.exclude_classes_edit.setPlaceholderText("CV class denylist, e.g. ally, teammate")
+        form.addRow("Exclude classes", self.exclude_classes_edit)
         self.body.addWidget(box)
 
         actions = QHBoxLayout()
@@ -116,6 +127,9 @@ class TargetPage(Page):
             cfg.target.w_visibility = float(self.w_vis_spin.value())
             cfg.target.max_misses = int(self.max_misses_spin.value())
             cfg.target.min_head_conf = float(self.min_head_spin.value())
+            cfg.target.require_enemy = self.require_enemy_check.isChecked()
+            cfg.target.include_classes = [x.strip() for x in self.include_classes_edit.text().split(",") if x.strip()]
+            cfg.target.exclude_classes = [x.strip() for x in self.exclude_classes_edit.text().split(",") if x.strip()]
             self.controller.set_config(cfg, save=True)
             self.badge.set_state("saved", "success")
             if self.controller.running:

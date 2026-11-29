@@ -10,7 +10,7 @@ capture:
   window_title: ''
   capture_region: []
   capture_timeout_ms: 1000.0
-  monitor_index: 0
+  monitor_index: null
   device_index: 0
   output_index: 0
   cursor_capture: false
@@ -89,6 +89,9 @@ target:
   max_misses: 8
   min_head_conf: 0.3
   switch_margin: 0.15
+  require_enemy: false
+  include_classes: []
+  exclude_classes: []
 math:
   controller: pid
   kp: 0.35
@@ -113,7 +116,16 @@ control:
   max_counts_per_tick: 2000.0
   require_player_hold: true
   activation_key: mouse_right
+unreal:
+  endpoint: http://127.0.0.1:7777
+  auth_token: ''
+  timeout_ms: 500.0
+  allow_remote: false
+  require_training_mode: true
+  max_deg_per_tick: 2.0
+  heartbeat_ms: 1000.0
 performance:
+  profile: custom
   analysis_fps: 120.0
   metrics_window: 600
   intra_op_threads: 0

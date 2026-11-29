@@ -34,9 +34,17 @@ present in `models/` at build time. Models are not downloaded by the application
 8. Run `python -m aimlab.cli analyze --input ... --model ...` from the source
    checkout and compare its P50/P95/P99 with the GUI numbers.
 9. Export the diagnostic JSON and confirm no window title, replay path, model path,
-   endpoint, activation key value or username appears.
+   endpoint, activation key value, `control.auth_token`, `unreal.auth_token` or
+   username appears.
 10. Record OS build, CPU, GPU, driver and whether ONNX Runtime selected CPU or a GPU
     provider in the release notes.
+11. Optional Unreal path: run `python -m aimlab.cli serve-unreal-sim --port 7777`
+    and confirm the GUI **Unreal Bridge** probe sees hello/state and that
+    `python -m aimlab.cli e2e-unreal --frames 60` converges. This validates the
+    AimLab client and simulator only; it does not validate the game plugin.
+12. Install the game-side plugin described in `docs/13-unreal-integration.md` only in
+    a training build, then run the 12-step end-to-end checklist and record the
+    observed camera movement. Do not ship the plugin with a competitive client.
 
 ## Installer notes
 
@@ -50,7 +58,7 @@ present in `models/` at build time. Models are not downloaded by the application
 ## What was and was not verified
 
 The PyInstaller spec was exercised in this Linux container (PyInstaller 6.22.3,
-Python 3.13, 244 tests passing): it produced `dist/AimLab/AimLab`, bundled
+Python 3.13; 244 tests passed at build time, current suite 265): it produced `dist/AimLab/AimLab`, bundled
 `_internal/config/default.yaml`, and `AimLab --help` ran successfully. That validates
 the spec mechanics and the data-file path, not Windows behaviour.
 

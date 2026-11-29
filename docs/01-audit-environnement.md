@@ -85,3 +85,21 @@ Ce que je peux faire **réellement et dès maintenant**, sans le jeu :
 L'environnement de travail permet de **concevoir, coder et tester les briques pures et le banc synthétique**, mais **pas** de réaliser le test réel demandé au §17.
 
 **Décision :** ne pas commencer le développement « plein » tant que les éléments de la section 2.1 ne sont pas fournis. Passer d'abord à la proposition d'architecture (doc 02) et à la liste de questions bloquantes (doc 03).
+
+---
+
+## Mise à jour 2026-11-29 — état après développement
+
+L'audit ci-dessus décrit l'environnement **initial** (dépôt vide, aucune dépendance).
+Depuis, le dépôt contient le moteur AimLab, les tests et les outils décrits dans
+`README.md` et `docs/14-audit-corrections.md`.
+
+Ce qui n'a **pas** changé :
+
+- aucun binaire du jeu de test n'est disponible ;
+- aucune machine Windows 11/GPU n'est disponible ;
+- aucun plugin Unreal compilé n'existe ;
+- la validation de bout en bout dans le jeu réel reste impossible ici.
+
+Le simulateur `harness/unreal_sim.py` et `aimlab e2e-unreal` valident le protocole et
+le chemin de commande, **pas** le jeu. Voir `docs/13-unreal-integration.md`.

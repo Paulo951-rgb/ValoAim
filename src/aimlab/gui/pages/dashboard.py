@@ -142,9 +142,6 @@ class DashboardPage(Page):
         if source == "replay" and not cfg.capture.replay_path:
             QMessageBox.warning(self, "Replay path missing", "Set a replay path in the Capture tab first.")
             return
-        if source in ("wgc", "dxgi") and not cfg.capture.window_title:
-            QMessageBox.warning(self, "Window title missing", "Set the game window title in the Capture tab first.")
-            return
         try:
             self.controller.start(
                 source,

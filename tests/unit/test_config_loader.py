@@ -90,3 +90,12 @@ def test_profile_name_validation(tmp_path: Path):
         save_profile(AppConfig(), tmp_path, "../escape")
     with pytest.raises(ConfigError):
         load_profile(tmp_path, "bad name")
+
+
+def test_legacy_monitor_index_zero_is_migrated_to_primary(tmp_path):
+    from aimlab.config.loader import load_config
+
+    path = tmp_path / "legacy.yaml"
+    path.write_text("version: 1\ncapture:\n  monitor_index: 0\n", encoding="utf-8")
+    cfg = load_config(path)
+    assert cfg.capture.monitor_index is None

@@ -9,6 +9,7 @@ from aimlab.contracts import AimCommand
 
 class AimSink(ABC):
     name: str = "base"
+    supports_degrees: bool = False
     validated_here: bool = False
     validated_on_target: bool = False
 

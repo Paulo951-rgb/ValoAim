@@ -11,6 +11,26 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True, slots=True)
+class MonitorInfo:
+    """A physical display. ``index`` is 1-based, matching windows-capture."""
+
+    index: int
+    left: int
+    top: int
+    right: int
+    bottom: int
+    primary: bool
+
+    @property
+    def width(self) -> int:
+        return max(0, self.right - self.left)
+
+    @property
+    def height(self) -> int:
+        return max(0, self.bottom - self.top)
+
+
+@dataclass(frozen=True, slots=True)
 class WindowInfo:
     hwnd: int
     title: str
@@ -79,3 +99,49 @@ def find_window(title: str, *, exact: bool = False) -> WindowInfo | None:
         return next((w for w in windows if w.title == title), None)
     needle = title.casefold()
     return next((w for w in windows if needle in w.title.casefold()), None)
+
+
+def list_monitors() -> list[MonitorInfo]:
+    """Enumerate displays with 1-based indexes (windows-capture's convention).
+
+    The library rejects index 0 with "The monitor index must be greater than zero";
+    this function makes the valid range explicit for the GUI and diagnostics.
+    """
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("rcMonitor", wintypes.RECT),
+            ("rcWork", wintypes.RECT),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    found: list[MonitorInfo] = []
+    hmonitor_type = getattr(wintypes, "HMONITOR", wintypes.HANDLE)
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, hmonitor_type, wintypes.HDC,
+                        ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+    def _callback(hmonitor, _hdc, _rect, _lparam):  # type: ignore[no-untyped-def]
+        info = MONITORINFO()
+        info.cbSize = ctypes.sizeof(MONITORINFO)
+        if user32.GetMonitorInfoW(hmonitor, ctypes.byref(info)):
+            r = info.rcMonitor
+            found.append(MonitorInfo(
+                index=0,
+                left=int(r.left), top=int(r.top), right=int(r.right), bottom=int(r.bottom),
+                primary=bool(info.dwFlags & 1),
+            ))
+        return True
+
+    user32.EnumDisplayMonitors(None, None, _callback, 0)
+    # Windows enumerates in an unspecified order. Sort by position, then assign the
+    # 1-based index so a saved config remains stable across restarts.
+    found.sort(key=lambda m: (m.left, m.top, m.right, m.bottom))
+    return [MonitorInfo(i + 1, m.left, m.top, m.right, m.bottom, m.primary)
+            for i, m in enumerate(found)]

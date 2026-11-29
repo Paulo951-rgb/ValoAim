@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from aimlab.capture.windows_enum import list_windows
+from aimlab.capture.windows_enum import list_monitors, list_windows
 from aimlab.gui.controller import AimLabController
 from aimlab.gui.pages.base import Page
 from aimlab.gui.widgets import PathEdit, StatusBadge, VideoPreview
@@ -39,6 +39,7 @@ class CapturePage(Page):
             ("Replay images/video (validated here)", "replay"),
             ("Windows Graphics Capture (not validated)", "wgc"),
             ("DXGI Desktop Duplication (not validated)", "dxgi"),
+            ("Unreal native bridge (protocol tested, game not)", "unreal"),
         ):
             self.source_combo.addItem(label, value)
         form.addRow("Backend", self.source_combo)
@@ -55,6 +56,10 @@ class CapturePage(Page):
         self.window_combo.setMinimumWidth(260)
         self.window_combo.addItem("No window list (Windows only)", "")
         form.addRow("Detected windows", self.window_combo)
+        self.monitor_combo = QComboBox()
+        self.monitor_combo.setMinimumWidth(220)
+        self.monitor_combo.addItem("Primary monitor (auto)", None)
+        form.addRow("WGC monitor", self.monitor_combo)
         window_actions = QHBoxLayout()
         self.refresh_windows_button = QPushButton("Refresh windows")
         self.refresh_windows_button.clicked.connect(self._refresh_windows)
@@ -109,15 +114,38 @@ class CapturePage(Page):
         self.body.addWidget(self.hint)
         self.preview = VideoPreview()
         self.body.addWidget(self.preview, 1)
+        self._analysis_thread: QThread | None = None
+        self._analysis_worker: AnalysisWorker | None = None
 
         self.source_combo.currentIndexChanged.connect(self._update_hint)
         self.window_combo.currentIndexChanged.connect(self._select_window)
         self._refresh_windows()
-        self._update_hint()
+        self._refresh_monitors()
+        self._load_from_config()
         controller.preview.connect(self.preview.set_frame)
         controller.run_state_changed.connect(self._on_run_state)
         controller.source_info.connect(self._on_info)
         controller.error.connect(self._on_error)
+
+    def _load_from_config(self) -> None:
+        cfg = self.controller.cfg.capture
+        index = self.source_combo.findData(cfg.source)
+        if index >= 0:
+            self.source_combo.setCurrentIndex(index)
+        self.window_edit.setText(cfg.window_title)
+        self.fps_spin.setValue(cfg.target_fps)
+        self.loop_check.setChecked(cfg.loop)
+        self.replay_edit.set_path(cfg.replay_path)
+        self.region_edit.setText(",".join(str(v) for v in cfg.capture_region))
+        monitor_index = self.monitor_combo.findData(cfg.monitor_index)
+        if monitor_index >= 0:
+            self.monitor_combo.setCurrentIndex(monitor_index)
+        self._update_hint()
+
+    def on_show(self) -> None:
+        self._refresh_windows()
+        self._refresh_monitors()
+        self._load_from_config()
 
     def _source(self) -> str:
         return str(self.source_combo.currentData())
@@ -130,6 +158,7 @@ class CapturePage(Page):
         self.replay_edit.setEnabled(replay)
         self.window_edit.setEnabled(source in ("wgc", "dxgi"))
         self.window_combo.setEnabled(source in ("wgc", "dxgi"))
+        self.monitor_combo.setEnabled(source == "wgc")
         self.refresh_windows_button.setEnabled(source in ("wgc", "dxgi"))
         self.region_edit.setEnabled(source in ("wgc", "dxgi"))
         if source == "synthetic":
@@ -138,6 +167,12 @@ class CapturePage(Page):
         elif source == "replay":
             self.hint.setText("Validated here: replay decodes real image files or video. No game process is touched.")
             self.hint.setObjectName("success")
+        elif source == "unreal":
+            self.hint.setText(
+                "Native bridge: the game must run the AimLab Unreal plugin and authorize a training "
+                "session. No screenshot is captured and no actor is invented."
+            )
+            self.hint.setObjectName("warning")
         else:
             self.hint.setText(
                 "Not validated: this backend requires Windows 11 and the game window. Starting it here "
@@ -170,6 +205,22 @@ class CapturePage(Page):
         if title:
             self.window_edit.setText(title)
 
+    def _refresh_monitors(self) -> None:
+        current = self.monitor_combo.currentData()
+        self.monitor_combo.blockSignals(True)
+        self.monitor_combo.clear()
+        self.monitor_combo.addItem("Primary monitor (auto)", None)
+        for monitor in list_monitors():
+            label = f"Monitor {monitor.index} ({monitor.width}x{monitor.height})"
+            if monitor.primary:
+                label += " — primary"
+            self.monitor_combo.addItem(label, monitor.index)
+        if current is not None:
+            index = self.monitor_combo.findData(current)
+            if index >= 0:
+                self.monitor_combo.setCurrentIndex(index)
+        self.monitor_combo.blockSignals(False)
+
     def _parse_region(self) -> list[int]:
         text = self.region_edit.text().strip()
         if not text:
@@ -187,14 +238,15 @@ class CapturePage(Page):
         if source == "replay" and not self.replay_edit.path():
             QMessageBox.warning(self, "Replay path missing", "Choose a video file or an image directory.")
             return
-        if source in ("wgc", "dxgi") and not self.window_edit.text().strip():
-            QMessageBox.warning(self, "Window title missing",
-                                "Windows capture needs the exact title of the authorised game window.")
-            return
         cfg = self.controller.cfg.model_copy(deep=True)
+        cfg.capture.source = source
+        if source == "unreal":
+            cfg.detection.backend = "unreal_native"
+            cfg.control.backend = "unreal"
         cfg.capture.target_fps = float(self.fps_spin.value())
         cfg.capture.loop = self.loop_check.isChecked()
         cfg.capture.window_title = self.window_edit.text().strip()
+        cfg.capture.monitor_index = self.monitor_combo.currentData()
         cfg.capture.replay_path = self.replay_edit.path()
         try:
             cfg.capture.capture_region = self._parse_region()
@@ -229,10 +281,23 @@ class CapturePage(Page):
         worker.error.connect(self._analysis_error)
         worker.finished.connect(thread.quit)
         worker.error.connect(thread.quit)
-        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._analysis_cleanup)
         self._analysis_thread = thread
         self._analysis_worker = worker
         thread.start()
+
+    def _analysis_cleanup(self) -> None:
+        thread = self._analysis_thread
+        self._analysis_thread = None
+        self._analysis_worker = None
+        if thread is not None:
+            thread.deleteLater()
+
+    def on_close(self) -> None:
+        thread = self._analysis_thread
+        if thread is not None and thread.isRunning():
+            thread.quit()
+            thread.wait(2000)
 
     def _analysis_finished(self, report) -> None:
         self.analyze_button.setEnabled(True)

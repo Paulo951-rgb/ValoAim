@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from PySide6.QtCore import QUrl
@@ -34,10 +35,13 @@ from aimlab.gui.pages import (
     StatisticsPage,
     TargetPage,
     TrackingPage,
+    UnrealPage,
 )
 from aimlab.gui.pages.base import Page
 from aimlab.gui.theme import ACCENT
 from aimlab.gui.widgets import StatusBadge
+
+_log = logging.getLogger("aimlab.gui.window")
 
 
 class MainWindow(QMainWindow):
@@ -80,12 +84,14 @@ class MainWindow(QMainWindow):
             ConfigPage(controller),
             LogsPage(controller),
             BenchmarkPage(controller),
+            UnrealPage(controller),
         ]
         self.nav_buttons: list[QPushButton] = []
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
         names = ["Dashboard", "Capture", "Detection", "Tracking", "Target Selection",
-                 "Aim Controller", "Performance", "Statistics", "Settings", "Logs", "Benchmark"]
+                 "Aim Controller", "Performance", "Statistics", "Settings", "Logs", "Benchmark",
+                 "Unreal Bridge"]
         for i, (name, page) in enumerate(zip(names, self.pages)):
             button = QPushButton(name)
             button.setObjectName("navButton")
@@ -121,7 +127,7 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self.stack, 1)
         root.addWidget(main, 1)
         self.setCentralWidget(central)
-        self.statusBar().showMessage("Ready. No game process is accessed by the demo.")
+        self.statusBar().showMessage("Ready. Start a synthetic/replay source, or connect the Unreal bridge.")
 
         self._build_menu()
         self._install_shortcuts()
@@ -180,7 +186,7 @@ class MainWindow(QMainWindow):
             "<p>Computer-vision research harness for a developer-sanctioned test shooter.</p>"
             "<p>No commercial game is targeted, no anti-cheat is bypassed, and no shot is "
             "fired by the software. Aim corrections leave only through the configured "
-            "AimSink; the official game API remains unimplemented until documented.</p>"
+            "AimSink; the Unreal bridge is the documented native path.</p>"
             "<p>GPU/VRAM telemetry is shown as n/a when unavailable; it is never estimated.</p>",
         )
 
@@ -196,5 +202,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
         self.controller.stop()
-        self.pages[9].detach()  # type: ignore[attr-defined]
+        for page in self.pages:
+            try:
+                page.on_close()
+            except Exception:
+                _log.exception("page cleanup failed for %s", type(page).__name__)
         event.accept()

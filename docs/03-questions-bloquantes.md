@@ -58,3 +58,22 @@
 ### Priorité minimale pour démarrer réellement
 
 Sans A1, B5, B6, C8, C9, D11, E15 : je peux seulement livrer le **banc synthétique + briques pures testées ici** (math, tracking, sélection, UI, métriques). Toutes les phases « réelles » (capture réelle, détection réelle, contrôleur réel, E2E) resteront **bloquées et signalées comme telles**.
+
+---
+
+## Mise à jour 2026-11-29 — ce qui est désormais outillé
+
+Ces réponses ne remplacent pas les informations du jeu : elles décrivent ce qui a
+été construit pour éviter d'inventer une API.
+
+| Question | État |
+|---|---|
+| B5/B6 (interface d'entrée et lecture du viseur) | **Proposition `aimlab.unreal.v1`** dans `docs/13-unreal-integration.md` : `GET /state` fournit la caméra et les acteurs, `POST /aim` applique un delta borné. Le jeu doit implémenter le plugin ; aucun endpoint réel n'est supposé. |
+| C8 (FOV) | `camera.fov_h_deg` et `fov_v_deg` sont fournis par `/state`; le client déduit le vertical rectilinéaire si absent. La valeur réelle du jeu reste à confirmer. |
+| C9 (sensibilité) | Le chemin Unreal travaille en **degrés**, pas en counts. Le chemin souris conserve `counts_per_degree=0` tant qu'une calibration réelle n'est pas mesurée. |
+| D11 (dataset) | `aimlab dataset validate/export` valide des annotations utilisateur et produit des splits YOLO déterministes + labels de tête. Aucun dataset du jeu n'est fourni. |
+| E15 (machine Windows/GPU) | **Toujours bloquant** : aucune machine cible, aucun GPU, aucune mesure Windows dans cet environnement. |
+| Scénarios §16 | Le banc synthétique et le simulateur Unreal existent ; les 10 scénarios **du jeu réel** restent à exécuter sur cible. |
+
+Sans le binaire du jeu, son plugin et la machine Windows, la validation de bout en
+bout réelle reste **bloquée** et ne doit pas être annoncée comme faite.

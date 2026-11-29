@@ -25,10 +25,11 @@ def _wait_until(qapp, predicate, timeout: float = 12.0) -> bool:
 
 
 def test_window_has_all_pages(window, qapp):
-    assert len(window.pages) == 11
+    assert len(window.pages) == 12
     assert [b.text() for b in window.nav_buttons] == [
         "Dashboard", "Capture", "Detection", "Tracking", "Target Selection",
         "Aim Controller", "Performance", "Statistics", "Settings", "Logs", "Benchmark",
+        "Unreal Bridge",
     ]
     window.nav_buttons[3].click()
     qapp.processEvents()
@@ -167,3 +168,25 @@ def test_onboarding_exposes_limits(window):
     assert dialog.start_demo is False
     dialog._accept_demo()
     assert dialog.start_demo is True
+
+
+def test_unreal_page_probes_simulator_without_sending_aim(window, qapp):
+    import threading
+
+    from aimlab.harness.unreal_sim import make_unreal_server
+
+    server, state = make_unreal_server(token="gui-token")
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        page = window.pages[11]
+        page.endpoint_edit.setText(f"http://127.0.0.1:{server.server_port}")
+        page.token_edit.setText("gui-token")
+        page._probe()
+        assert _wait_until(qapp, lambda: page.table.rowCount() == len(state.actors), timeout=8.0)
+        assert state.commands == 0
+        assert "connected" in page.badge.text().lower()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

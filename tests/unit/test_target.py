@@ -89,3 +89,36 @@ def test_rejects_low_head_confidence_and_heavily_missed_tracks():
     missed = Track(track_id=2, x=0, y=-40, w=40, h=80, conf=0.9, state=TrackState.CONFIRMED,
                    t_capture=0.0, age=5, hits=5, misses=4, head_x=20, head_y=0, head_conf=0.9)
     assert sel.select([low, missed], 0, 0, 0.0).valid is False
+
+
+def test_known_ally_is_never_selected():
+    from dataclasses import replace
+
+    from aimlab.target.selector import TargetParams, TargetSelector
+
+    ally = replace(mk(1, 10, 0), is_enemy=False)
+    enemy = mk(2, 50, 0)
+    sel = TargetSelector(TargetParams(mode="nearest", max_dist_px=600))
+    result = sel.select([ally, enemy], 0, 0, 0.0)
+    assert result.track_id == 2
+
+
+def test_require_enemy_rejects_unknown_cv_track():
+    from aimlab.target.selector import TargetParams, TargetSelector
+
+    unknown = mk(1, 10, 0)
+    sel = TargetSelector(TargetParams(mode="nearest", max_dist_px=600, require_enemy=True))
+    assert sel.select([unknown], 0, 0, 0.0).valid is False
+
+
+def test_class_allowlist_and_denylist():
+    from dataclasses import replace
+
+    from aimlab.target.selector import TargetParams, TargetSelector
+
+    enemy = replace(mk(1, 10, 0), class_name="enemy")
+    ally = replace(mk(2, 20, 0), class_name="ally")
+    sel = TargetSelector(TargetParams(mode="nearest", max_dist_px=600, exclude_classes=("ally",)))
+    assert sel.select([enemy, ally], 0, 0, 0.0).track_id == 1
+    sel = TargetSelector(TargetParams(mode="nearest", max_dist_px=600, include_classes=("enemy",)))
+    assert sel.select([ally], 0, 0, 0.0).valid is False

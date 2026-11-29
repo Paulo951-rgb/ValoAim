@@ -6,7 +6,7 @@ from aimlab.capture.base import FrameSource
 from aimlab.capture.replay import ReplaySource
 from aimlab.capture.synthetic import SyntheticSource
 from aimlab.capture.windows import DxgiDesktopDuplicationSource, WindowsGraphicsCaptureSource
-from aimlab.config.schema import CaptureConfig
+from aimlab.config.schema import CaptureConfig, UnrealConfig
 from aimlab.sim.scene import SyntheticScene
 from aimlab.sim.scenarios import default_scene
 
@@ -16,6 +16,7 @@ def make_source(
     scene: SyntheticScene | None = None,
     max_frames: int | None = None,
     on_frame=None,
+    unreal: UnrealConfig | None = None,
 ) -> FrameSource:
     if cfg.source == "synthetic":
         return SyntheticSource(
@@ -24,6 +25,11 @@ def make_source(
             max_frames=max_frames,
             on_frame=on_frame,
         )
+    if cfg.source == "unreal":
+        if unreal is None:
+            raise ValueError("unreal capture requires the UnrealConfig section")
+        from aimlab.unreal.source import UnrealFrameSource
+        return UnrealFrameSource(unreal, fps=cfg.target_fps)
     if cfg.source == "replay":
         return ReplaySource(cfg.replay_path, loop=cfg.loop, fps=cfg.target_fps)
     if cfg.source == "wgc":

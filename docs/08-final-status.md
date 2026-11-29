@@ -9,7 +9,7 @@ inference, or the real game until re-measured on target.
 ## Delivered
 
 - `src/aimlab/` — 15 subpackages, typed contracts, pipeline, async runner, CLI.
-- `tests/` — 244 tests (unit + synthetic + replay + GUI/offscreen + real-model integration).
+- `tests/` — 265 tests (unit + synthetic + replay + GUI/offscreen + real-model integration).
 - `config/default.yaml` — generated, documented, hash-stable.
 - `docs/01..10` — audit, proposed architecture, blocking questions, detailed
   architecture, interface contracts, detection comparison, controller comparison,
@@ -23,7 +23,7 @@ inference, or the real game until re-measured on target.
 
 ### Automated tests
 ```
-244 passed
+265 passed, 5 skipped
 ```
 
 Covers contracts, config backup/hash, controllers, aim engine, analysis, Kalman
@@ -88,12 +88,13 @@ for the second half by design.
 `control.backend=http_json` against `harness/aim_server.py`:
 
 ```
-frames=60, commands=58, applied=58, moved=true
+frames=60, commands=58, applied=11 (47 deadzone/zero commands), moved=true
 ```
 
 This proves the command serialisation, HTTP transport, acknowledgement handling and
 crosshair movement in a developer-controlled harness. It does **not** prove anything
-about the test game's input API; `control/game_api.py` remains unimplemented.
+about the test game's input API; `control/game_api.py` remains reserved, and the
+game-side Unreal plugin is a reference contract, not a validated adapter.
 
 ### Quality audit — real defects fixed
 
@@ -127,11 +128,11 @@ Full evidence is in `docs/quality-audit.md`. Summary:
 | Target selection + lock + zone | **Done** | checks |
 | Math engine + 4 controllers | **Done** | checks + comparison |
 | Player-held activation | **Done** | no-hold gating check; read-only Windows key reader; no fire path exists |
-| Movement controller (real game) | **Not done** | needs official input API |
+| Movement controller (real game) | **Partial** | Unreal client/sink tested against a protocol simulator; game-side plugin not provided/validated |
 | Async architecture + staleness | **Done** | threaded runner + stale check |
 | Metrics P50/P95/P99 + CPU/RAM | **Done** | benchmark |
 | GPU/VRAM metrics | **Optional** | NVML (`pynvml`) when available; otherwise `None` |
-| GUI (11 pages) | **Done, tested offscreen** | live threaded pipeline, target/performance/statistics pages, config editor, benchmarks; Windows display/DPI not validated |
+| GUI (12 pages) | **Done, tested offscreen** | live threaded pipeline, target/performance/statistics/Unreal pages, config editor, benchmarks; Windows display/DPI not validated |
 | Config persistence + backup + hash | **Done** | tests |
 | 10 real scenarios | **Done (synthetic)** | benchmark |
 | End-to-end on real game | **Not done** | needs Windows target + game |
@@ -147,9 +148,24 @@ frames, a full 120-frame annotated analysis (601 detections, 11 track ids), real
 pose keypoints, and real TinyYOLOv2 decoding. The 34-check validation includes
 class-name sidecars and offline analysis.
 
+## Unreal bridge update (2026-11-29)
+
+The native path is now explicit and testable without claiming the game works:
+
+- `aimlab.unreal.v1` protocol, loopback client with bearer token, bounded degree clamp;
+- `unreal_native` detector consuming `Frame.native_state` (exact actor/team/head);
+- `unreal` aim sink sending `dx_deg/dy_deg/target_id` and surfacing `applied=false`;
+- `harness/unreal_sim.py` + `aimlab e2e-unreal` (60 frames, head error 174.0 → 0.12 px);
+- GUI **Unreal Bridge** page with a read-only probe and native pipeline start.
+
+The Unreal plugin itself is **not delivered**: `unreal/AimLabBridge/` is a reference
+contract/skeleton, not compiled code. The real 12-step validation still requires the
+game and a Windows 11 target.
+
 ## Explicit non-claims
 
-- No claim that aim assist works in the real game; the input adapter is unimplemented.
+- No claim that aim assist works in the real game; the game-side Unreal plugin is not
+  implemented or validated here. The simulator proves the AimLab command path only.
 - No claim of Windows/GPU performance; numbers are Linux CPU synthetic.
 - No claim that the colour-blob detector detects people; it does not.
 - No fabricated GPU/VRAM numbers.
@@ -176,8 +192,9 @@ python -m aimlab.cli controllers
 4. **Calibration:** measure `counts_per_degree` on target with
    `aimlab calibrate --pairs ... --config ...` (never guess). Until then `counts=None`
    and no command is applied.
-5. **Input:** implement `control/game_api.py` against the documented API; verify the
-   command actually moves the in-game crosshair.
+5. **Input:** implement the Unreal plugin from `docs/13-unreal-integration.md`; verify
+   the command actually moves the in-game crosshair. `control/game_api.py` remains
+   reserved for another documented API.
 6. **End-to-end:** run the 12-step validation from the brief and record each step.
 7. **GUI:** validate the implemented desktop UI on a Windows 11 display and at
    non-100% DPI; build the PyInstaller zip and MSI with `packaging/`.

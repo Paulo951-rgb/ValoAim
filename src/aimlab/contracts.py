@@ -18,9 +18,10 @@ Confidence
 Angles
     Degrees.
 
-Mouse commands
-    ``AimCommand`` carries deltas in raw mouse *counts* (float). Rounding/clamping to
-    integers is the sink's responsibility.
+Movement commands
+    ``AimCommand`` carries raw mouse *counts* for mouse sinks and/or bounded camera
+    *degrees* for a native game bridge. Rounding/clamping is the sink's
+    responsibility; a sink that cannot use a field must refuse rather than guess.
 """
 
 from __future__ import annotations
@@ -80,6 +81,9 @@ class Frame:
     seq: int = 0
     source: str = "unknown"
     dt: float | None = None
+    # Optional native state attached by a game bridge (e.g. UnrealSnapshot).
+    # Detectors that understand it can use exact 3D/projected data without OCR.
+    native_state: object | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.image, np.ndarray):
@@ -114,11 +118,23 @@ class Detection:
     # Optional class label and pose keypoints: (name, x, y, confidence) in frame pixels.
     class_name: str = ""
     keypoints: tuple[tuple[str, float, float, float], ...] = ()
+    # None = team unknown (never assume an unknown CV detection is an enemy).
+    is_enemy: bool | None = None
+    # Native game-provided head projection; higher trust than an anatomical guess.
+    native_head_x: float | None = None
+    native_head_y: float | None = None
+    native_head_conf: float = 0.0
+    # True when the game owns the head estimate: a low-confidence value must be
+    # rejected, never replaced by an anatomical guess.
+    native_head_authoritative: bool = False
 
     def __post_init__(self) -> None:
         if self.w <= 0 or self.h <= 0:
             raise ContractError(f"Detection box must have w,h > 0, got {self.w},{self.h}")
         _check_conf("Detection.conf", self.conf)
+        _check_conf("Detection.native_head_conf", self.native_head_conf)
+        if (self.native_head_x is None) != (self.native_head_y is None):
+            raise ContractError("Detection native head x/y must both be set or both None")
 
     @property
     def cx(self) -> float:
@@ -156,9 +172,17 @@ class Track:
     head_conf: float = 0.0
     class_name: str = ""
     keypoints: tuple[tuple[str, float, float, float], ...] = ()
+    is_enemy: bool | None = None
+    native_head_x: float | None = None
+    native_head_y: float | None = None
+    native_head_conf: float = 0.0
+    native_head_authoritative: bool = False
 
     def __post_init__(self) -> None:
         _check_conf("Track.conf", self.conf)
+        _check_conf("Track.native_head_conf", self.native_head_conf)
+        if (self.native_head_x is None) != (self.native_head_y is None):
+            raise ContractError("Track native head x/y must both be set or both None")
         _check_conf("Track.head_conf", self.head_conf)
         if (self.head_x is None) != (self.head_y is None):
             raise ContractError("Track head_x and head_y must both be set or both None")
@@ -209,13 +233,17 @@ class AimCorrection:
 
 @dataclass(frozen=True, slots=True)
 class AimCommand:
-    """A correction converted to mouse counts and handed to an aim sink."""
+    """A correction handed to an aim sink (mouse counts and/or native degrees)."""
 
     dx_counts: float
     dy_counts: float
     t_capture: float
     applied: bool = False
     note: str = ""
+    # Native game-bridge command in degrees; optional so existing sinks keep working.
+    dx_deg: float | None = None
+    dy_deg: float | None = None
+    target_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

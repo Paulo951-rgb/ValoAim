@@ -27,3 +27,6 @@ class Page(QWidget):
 
     def on_show(self) -> None:
         """Called when the page becomes visible."""
+
+    def on_close(self) -> None:
+        """Release page-owned threads/resources before the window closes."""

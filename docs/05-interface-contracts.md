@@ -27,6 +27,7 @@ contradicts this document, the document (and `contracts.py`) must be updated fir
 | `seq` | int | source sequence number |
 | `source` | str | backend name |
 | `dt` | float\|None | nominal source interval (s); `None` = unknown |
+| `native_state` | object\|None | authoritative game snapshot (`UnrealSnapshot`) when the source is the native bridge |
 
 Derived: `width`, `height`. Raises `ContractError` on non-array/empty/bad-rank image,
 or `dt <= 0` when set. `dt` is the controller timestep for that frame; the pipeline
@@ -41,6 +42,10 @@ falls back to the previous timestamp delta, then to `1/analysis_fps`.
 | `t_capture` | float | frame timestamp |
 | `class_name` | str | optional model class label (e.g. `person`); empty if unknown |
 | `keypoints` | tuple[tuple[str,float,float,float], ...] | optional pose keypoints `(name, x, y, conf)` in frame pixels |
+| `is_enemy` | bool\|None | game-provided team relation; `None` for pure CV |
+| `native_head_x, native_head_y` | float\|None | exact head projection from the game, when available |
+| `native_head_conf` | float | confidence of the native head point |
+| `native_head_authoritative` | bool | the game owns the head; low confidence is rejected, never guessed |
 
 Derived: `cx`, `cy`, `area`, `as_xyxy()`. Raises `ContractError` on `w/h <= 0` or bad conf.
 
@@ -57,6 +62,10 @@ Derived: `cx`, `cy`, `area`, `as_xyxy()`. Raises `ContractError` on `w/h <= 0` o
 | `head_conf` | float | head confidence `[0,1]` |
 | `class_name` | str | class label propagated from the detection |
 | `keypoints` | tuple[tuple[str,float,float,float], ...] | pose keypoints propagated from the detection, if any |
+| `is_enemy` | bool\|None | team relation propagated from the detection |
+| `native_head_x, native_head_y` | float\|None | exact head projection propagated from the detection |
+| `native_head_conf` | float | native head confidence |
+| `native_head_authoritative` | bool | propagate the game-owned head rule |
 
 Derived: `cx`, `cy`, `has_head`. Raises `ContractError` if only one of head_x/head_y is set.
 
@@ -77,7 +86,7 @@ Invariant: `valid == True` requires `track_id != None` (`ContractError` otherwis
 | Type | Fields |
 |---|---|
 | `AimCorrection` | `dx, dy, dist` (px), `t_capture`, `controller: ControllerKind`, `stale: bool` |
-| `AimCommand` | `dx_counts, dy_counts` (counts), `t_capture`, `applied: bool`, `note: str` |
+| `AimCommand` | `dx_counts, dy_counts` (counts), `dx_deg, dy_deg` (bounded degrees, optional), `target_id`, `t_capture`, `applied: bool`, `note: str` |
 
 ### `LatencyStats`
 `p50, p95, p99, mean, min, max` (ms) + `count`.
@@ -105,6 +114,8 @@ close() -> None
 - WGC/DXGI: real adapters around optional `windows-capture` / `dxcam`; on a
   non-Windows host, or without the optional package, `open()` raises
   `NotValidatedOnTargetError` / `CaptureUnavailableError` and never fabricates frames.
+- Unreal: `UnrealFrameSource` polls the documented bridge, reuses one black viewport
+  buffer and attaches `Frame.native_state`; it does not pretend to be a screenshot.
 
 ### `Detector` (`detection/base.py`)
 ```python
@@ -114,6 +125,8 @@ close() -> None
 ```
 - `color_blob`: always available, CPU, real CV. `conf` = contour fill ratio.
 - `yolo_onnx`: `open()` raises `DetectionError` without a model / onnxruntime.
+- `unreal_native`: consumes `Frame.native_state`; exact identity, team, box and head;
+  invisible/dead actors are excluded. This is not a pixel detector.
 
 ### `ByteTracker` (`tracking/bytetrack.py`)
 ```python
@@ -179,7 +192,7 @@ update(*, crosshair_x, crosshair_y, head_x, head_y, frame_width,
        frame_height=None, t_capture, dt, stale=False,
        head_vx=0.0, head_vy=0.0) -> AimResult
 ```
-`AimResult(correction, step_px, counts|None, calibrated)`. When
+`AimResult(correction, step_px, counts|None, calibrated, step_deg|None)`. When
 `prediction_ms > 0`, the head is advanced by `(head_vx, head_vy) * prediction_ms`
 before the error is computed; the pipeline estimates that velocity from consecutive
 observations of the same track.
@@ -187,7 +200,9 @@ Conversion is per axis: `deg_per_px_x = fov_h_deg / frame_width`;
 `deg_per_px_y = fov_v_deg / frame_height`, where `fov_v_deg` is explicit or derived
 from the rectilinear relation `tan(fov_v/2) = tan(fov_h/2) * height / width`.
 Using `fov_h/frame_width` for both axes makes vertical counts ~17.8 % too low at
-16:9 (the correct vertical scale is 21.7 % larger). `counts` is `None` when `counts_per_degree <= 0` (uncalibrated ⇒ never applied).
+16:9 (the correct vertical scale is 21.7 % larger). `counts` is `None` when `counts_per_degree <= 0` (uncalibrated ⇒ no mouse counts).
+`step_deg` is always computed from the FOV and is used by the `unreal` sink; it is
+independent of mouse calibration.
 
 ### `AssistStateMachine` (`control/assist.py`)
 ```python
@@ -197,11 +212,15 @@ update(*, player_hold: bool, target: TargetState, stale: bool, enabled: bool = T
 
 ### `AimSink` (`control/base.py`)
 ```python
+supports_degrees: bool                    # false: counts only; true: native degree sink
 apply(command: AimCommand) -> AimCommand   # returns command with applied/note set
 close() -> None
 ```
 - `recording`: records + clamps, `applied=True`, `note="recorded"`, moves nothing.
 - `game_api`: raises `NotConfiguredError` (no endpoint) or `NotValidatedOnTargetError`.
+- `unreal`: POSTs bounded `{dx_deg, dy_deg, target_id, t_capture}` to
+  `unreal.endpoint`; refuses non-loopback unless configured, requires a training
+  session, and returns `applied=false` on a game refusal. It never fires.
 - `http_json`: POSTs `{dx_counts, dy_counts, t_capture, command_id}` to `control.endpoint`
   and accepts only a JSON response with a boolean `applied`. It is a documented
   reference transport for a developer-provided harness, not a claim about the game's
@@ -292,11 +311,12 @@ All models use `extra="forbid"`. Every field has a description in the schema.
 | `detection` | `backend, task, conf_threshold, nms_iou, model_path, input_size, provider, model_family, class_names, class_names_file, class_ids, keypoint_names, blob_hsv_low, blob_hsv_high, blob_min_area` |
 | `tracking` | `high_thresh, low_thresh, match_iou, center_gate, max_lost, max_lost_ms, min_hits, kalman_std_weight_position, kalman_std_weight_velocity, camera_motion, cmc_max_size, cmc_min_response` |
 | `head` | `mode, anatomical_ratio, min_conf, smoothing_alpha, smoothing_window, shape_completion, shape_tolerance, shape_history, shape_conf_factor` |
-| `target` | `mode, zone_radius_px, max_dist_px, lock_ms, w_distance, w_confidence, w_stability, w_visibility, max_misses, min_head_conf, switch_margin` |
+| `target` | `mode, zone_radius_px, max_dist_px, lock_ms, w_distance, w_confidence, w_stability, w_visibility, max_misses, min_head_conf, switch_margin, require_enemy, include_classes, exclude_classes` |
 | `math` | `controller, kp, ki, kd, integral_clamp, deadzone_px, max_step_px, max_speed_px_s, curve, time_based, reference_fps, prediction_ms, fov_h_deg, fov_v_deg, counts_per_degree` |
 | `control` | `backend, endpoint, http_timeout_ms, auth_token, require_player_hold, activation_key, max_counts_per_tick` |
+| `unreal` | `endpoint, auth_token, timeout_ms, allow_remote, require_training_mode, max_deg_per_tick, heartbeat_ms` |
 | `version` | integer schema version; missing is treated as 1, future versions are rejected |
-| `performance` | `analysis_fps, metrics_window, intra_op_threads, inter_op_threads, execution_mode, graph_optimization` |
+| `performance` | `profile, analysis_fps, metrics_window, intra_op_threads, inter_op_threads, execution_mode, graph_optimization` |
 | `logging` | `level, file` (`file=""` disables the file handler) |
 
 `config/loader.py`:

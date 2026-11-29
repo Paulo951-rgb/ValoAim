@@ -16,8 +16,10 @@ class _Base(BaseModel):
 
 
 class CaptureConfig(_Base):
-    source: Literal["synthetic", "replay", "wgc", "dxgi"] = Field(
-        "synthetic", description="Capture backend. wgc/dxgi are Windows-only and unvalidated here."
+    source: Literal["synthetic", "replay", "wgc", "dxgi", "unreal"] = Field(
+        "synthetic",
+        description="Capture backend. wgc/dxgi are Windows-only; unreal consumes the native "
+        "game bridge and never produces fake screenshots.",
     )
     width: int = Field(1280, gt=0, description="Expected frame width in pixels (hint; real size read from frames).")
     height: int = Field(720, gt=0, description="Expected frame height in pixels.")
@@ -35,7 +37,10 @@ class CaptureConfig(_Base):
     capture_timeout_ms: float = Field(
         1000.0, gt=0, description="Maximum wait for a live frame before the source reports an error."
     )
-    monitor_index: int = Field(0, ge=0, description="WGC monitor index when no window title is set.")
+    monitor_index: int | None = Field(
+        None, ge=1,
+        description="WGC monitor index (1-based, as required by windows-capture) when no window title is set. null = primary monitor.",
+    )
     device_index: int = Field(0, ge=0, description="DXGI adapter index.")
     output_index: int = Field(0, ge=0, description="DXGI output index.")
     cursor_capture: bool = Field(False, description="Include the mouse cursor in WGC frames (normally false).")
@@ -43,8 +48,10 @@ class CaptureConfig(_Base):
 
 
 class DetectionConfig(_Base):
-    backend: Literal["color_blob", "yolo_onnx", "yolo_pose_onnx"] = Field(
-        "color_blob", description="Detector backend. color_blob is the real, CPU-validated detector for the synthetic game."
+    backend: Literal["color_blob", "yolo_onnx", "yolo_pose_onnx", "unreal_native"] = Field(
+        "color_blob",
+        description="Detector backend. unreal_native consumes the game bridge's exact actors; "
+        "color_blob is the CPU-validated synthetic detector.",
     )
     task: Literal["detect", "pose"] = Field(
         "detect", description="YOLO task: bounding boxes only, or boxes + pose keypoints for head estimation."
@@ -139,6 +146,19 @@ class TargetConfig(_Base):
     max_misses: int = Field(8, ge=0, description="Reject candidates with more consecutive missed associations.")
     min_head_conf: float = Field(0.3, ge=0, le=1.0, description="Reject head estimates below this confidence.")
     switch_margin: float = Field(0.15, ge=0, description="A challenger must beat the current target score by this fraction.")
+    require_enemy: bool = Field(
+        False,
+        description="If true, only tracks explicitly marked as enemies are selectable. "
+        "Unknown CV tracks are then ignored; false still excludes known allies.",
+    )
+    include_classes: list[str] = Field(
+        default_factory=list,
+        description="Optional class-name allowlist for CV detections (empty = all classes).",
+    )
+    exclude_classes: list[str] = Field(
+        default_factory=list,
+        description="Optional class-name denylist (for example ally, teammate).",
+    )
 
 
 class MathConfig(_Base):
@@ -170,8 +190,10 @@ class MathConfig(_Base):
 
 
 class ControlConfig(_Base):
-    backend: Literal["recording", "game_api", "http_json"] = Field(
-        "recording", description="Aim sink. 'recording' records only; 'http_json' is a documented reference transport; 'game_api' is reserved for the official game interface."
+    backend: Literal["recording", "game_api", "http_json", "unreal"] = Field(
+        "recording",
+        description="Aim sink. 'recording' records only; 'http_json' is a documented generic transport; "
+        "'unreal' sends bounded degrees to the Unreal bridge; 'game_api' is reserved.",
     )
     endpoint: str = Field("", description="Game input endpoint for the http_json/game_api backend.")
     http_timeout_ms: float = Field(250.0, gt=0, description="HTTP command timeout in milliseconds.")
@@ -184,6 +206,11 @@ class ControlConfig(_Base):
 
 
 class PerformanceConfig(_Base):
+    profile: Literal["custom", "balanced", "performance", "eco"] = Field(
+        "custom",
+        description="Named tuning preset. 'custom' keeps every field below unchanged; "
+        "apply a preset explicitly with the Performance page or aimlab profile.",
+    )
     analysis_fps: float = Field(120.0, gt=0, description="Target analysis (detect+track) rate.")
     metrics_window: int = Field(600, ge=10, description="Samples kept for percentile latencies.")
     intra_op_threads: int = Field(0, ge=0, description="ONNX Runtime intra-op threads; 0 = runtime default.")
@@ -194,6 +221,23 @@ class PerformanceConfig(_Base):
     graph_optimization: Literal["all", "basic", "extended", "disabled"] = Field(
         "all", description="ONNX Runtime graph optimization level."
     )
+
+
+class UnrealConfig(_Base):
+    endpoint: str = Field(
+        "http://127.0.0.1:7777",
+        description="Base URL of the Unreal AimLab bridge. Loopback only unless allow_remote is true.",
+    )
+    auth_token: str = Field("", description="Shared local token. Set a non-empty value in production.")
+    timeout_ms: float = Field(500.0, gt=0, description="HTTP timeout for bridge calls.")
+    allow_remote: bool = Field(False, description="Permit a non-loopback endpoint (not recommended).")
+    require_training_mode: bool = Field(
+        True, description="Refuse state/commands unless the game reports a training session."
+    )
+    max_deg_per_tick: float = Field(
+        2.0, gt=0, le=30.0, description="Hard cap on a single camera correction, in degrees per axis."
+    )
+    heartbeat_ms: float = Field(1000.0, gt=0, description="Heartbeat interval used by the GUI/diagnostics.")
 
 
 class LoggingConfig(_Base):
@@ -210,5 +254,6 @@ class AppConfig(_Base):
     target: TargetConfig = Field(default_factory=TargetConfig)
     math: MathConfig = Field(default_factory=MathConfig)
     control: ControlConfig = Field(default_factory=ControlConfig)
+    unreal: UnrealConfig = Field(default_factory=UnrealConfig)
     performance: PerformanceConfig = Field(default_factory=PerformanceConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)

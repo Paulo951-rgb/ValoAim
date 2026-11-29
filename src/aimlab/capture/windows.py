@@ -23,6 +23,7 @@ the real backend fails.
 
 from __future__ import annotations
 
+import logging
 import sys
 import threading
 import time
@@ -38,6 +39,7 @@ from aimlab.contracts import Frame
 from aimlab.errors import CaptureError, CaptureUnavailableError, NotValidatedOnTargetError
 
 Region = tuple[int, int, int, int]
+_log = logging.getLogger("aimlab.capture.windows")
 
 
 def normalize_region(region: Any) -> Region | None:
@@ -90,14 +92,23 @@ class _LatestFrame:
         self._condition = threading.Condition(self._lock)
         self._frame: Frame | None = None
         self._closed = False
+        self._error: str | None = None
         self._dropped = 0
 
     def put(self, frame: Frame) -> None:
         with self._condition:
+            if self._closed:
+                return
             if self._frame is not None:
                 self._dropped += 1
             self._frame = frame
             self._condition.notify()
+
+    def set_error(self, message: str) -> None:
+        with self._condition:
+            self._error = message
+            self._closed = True
+            self._condition.notify_all()
 
     def get(self, timeout_s: float) -> Frame | None:
         deadline = monotonic_now() + timeout_s
@@ -124,6 +135,11 @@ class _LatestFrame:
     def dropped(self) -> int:
         with self._lock:
             return self._dropped
+
+    @property
+    def error(self) -> str | None:
+        with self._lock:
+            return self._error
 
 
 class _WindowsSource(FrameSource):
@@ -175,7 +191,7 @@ class WindowsGraphicsCaptureSource(_WindowsSource):
         *,
         capture_region: Any = None,
         timeout_ms: float = 1000.0,
-        monitor_index: int = 0,
+        monitor_index: int | None = None,
         cursor_capture: bool = False,
         draw_border: bool = False,
         capture_factory: Callable[..., Any] | None = None,
@@ -187,6 +203,11 @@ class WindowsGraphicsCaptureSource(_WindowsSource):
             timeout_ms=timeout_ms,
             capture_factory=capture_factory,
         )
+        if monitor_index is not None and monitor_index < 1:
+            raise CaptureUnavailableError(
+                "WGC monitor_index is 1-based (windows-capture rejects index 0); "
+                "use null/None for the primary monitor"
+            )
         self.monitor_index = monitor_index
         self.cursor_capture = cursor_capture
         self.draw_border = draw_border
@@ -211,19 +232,22 @@ class WindowsGraphicsCaptureSource(_WindowsSource):
                 "WGC requires the optional 'windows-capture' package; "
                 "install AimLab with the 'windows' extra on Windows 11."
             ) from exc
-        kwargs = {
+        kwargs: dict[str, Any] = {
             "cursor_capture": self.cursor_capture,
             "draw_border": self.draw_border,
-            "monitor_index": self.monitor_index,
         }
         if self.window_title:
             kwargs["window_name"] = self.window_title
+        elif self.monitor_index is not None:
+            kwargs["monitor_index"] = self.monitor_index
+        # With neither target, windows-capture defaults to monitor 1 (primary).
         return WindowsCapture(**kwargs)
 
     def open(self) -> None:
         self._require_target()
         self._queue = _LatestFrame()
         self._seq = 0
+        self._control = None
         self._capture = self._make_capture()
         if self._capture is None:
             raise CaptureUnavailableError("WGC could not create a capture session")
@@ -231,20 +255,24 @@ class WindowsGraphicsCaptureSource(_WindowsSource):
             @self._capture.event
             def on_frame_arrived(frame: Any, control: Any) -> None:
                 self._control = control
-                t_capture = monotonic_now()
-                image = self._frame_to_bgr(frame)
-                image = crop_region(image, self.region)
-                self.info = replace(self.info, width=int(image.shape[1]), height=int(image.shape[0]))
-                self._queue.put(
-                    Frame(
-                        t_capture=t_capture,
-                        image=image,
-                        seq=self._seq,
-                        source=self._backend,
-                        dt=1.0 / self.fps if self.fps > 0 else None,
+                try:
+                    t_capture = monotonic_now()
+                    image = self._frame_to_bgr(frame)
+                    image = crop_region(image, self.region)
+                    self.info = replace(self.info, width=int(image.shape[1]), height=int(image.shape[0]))
+                    self._queue.put(
+                        Frame(
+                            t_capture=t_capture,
+                            image=image,
+                            seq=self._seq,
+                            source=self._backend,
+                            dt=1.0 / self.fps if self.fps > 0 else None,
+                        )
                     )
-                )
-                self._seq += 1
+                    self._seq += 1
+                except Exception as exc:  # noqa: BLE001 - callback thread must not die silently
+                    _log.exception("WGC frame callback failed")
+                    self._queue.set_error(f"WGC frame conversion failed: {exc}")
 
             @self._capture.event
             def on_closed() -> None:
@@ -273,6 +301,9 @@ class WindowsGraphicsCaptureSource(_WindowsSource):
             raise CaptureError("WGC source is not open")
         frame = self._queue.get(self.timeout_s)
         if frame is None:
+            error = self._queue.error
+            if error:
+                raise CaptureError(error)
             if self._queue.closed:
                 return None
             raise CaptureError(
@@ -288,14 +319,14 @@ class WindowsGraphicsCaptureSource(_WindowsSource):
             try:
                 control.stop()
             except Exception:
-                pass
+                _log.warning("WGC control.stop() failed during close", exc_info=True)
         if self._capture is not None:
             stop = getattr(self._capture, "stop", None)
             if callable(stop):
                 try:
                     stop()
                 except Exception:
-                    pass
+                    _log.warning("WGC capture.stop() failed during close", exc_info=True)
         self._capture = None
         self._control = None
         self._started = False
@@ -329,9 +360,28 @@ class DxgiDesktopDuplicationSource(_WindowsSource):
         self.output_index = output_index
         self._camera: Any = None
         self._seq = 0
+        self._window_region: Region | None = None
+
+    def _resolve_window_region(self) -> Region | None:
+        if self.region is not None or not self.window_title:
+            return None
+        from aimlab.capture.windows_enum import find_window
+
+        window = find_window(self.window_title, exact=False)
+        if window is None:
+            raise CaptureUnavailableError(
+                f"DXGI: window {self.window_title!r} not found. DXGI captures the desktop; "
+                "use WGC for a specific window or choose an existing title."
+            )
+        if window.width <= 0 or window.height <= 0:
+            raise CaptureUnavailableError(f"DXGI: window {self.window_title!r} has no drawable area")
+        _log.info("DXGI captures the desktop region of window %r: %s",
+                  window.title, (window.left, window.top, window.right, window.bottom))
+        return (window.left, window.top, window.right, window.bottom)
 
     def open(self) -> None:
         self._require_target()
+        self._window_region = self._resolve_window_region()
         if self._capture_factory is not None:
             self._camera = self._capture_factory(
                 device_index=self.device_index,
@@ -357,8 +407,14 @@ class DxgiDesktopDuplicationSource(_WindowsSource):
         if self._camera is None:
             raise CaptureError("DXGI source is not open")
         deadline = monotonic_now() + self.timeout_s
+        region = self.region or self._window_region
         while monotonic_now() < deadline:
-            image = self._camera.grab(region=self.region)
+            try:
+                image = self._camera.grab(region=region)
+            except Exception as exc:  # noqa: BLE001 - dxcam raises backend-specific errors
+                raise CaptureError(
+                    f"DXGI grab failed (desktop mode change, access loss or invalid region): {exc}"
+                ) from exc
             if image is None:
                 time.sleep(min(0.002, max(0.0005, 1.0 / max(self.fps, 1.0) / 4.0)))
                 continue
@@ -384,4 +440,4 @@ class DxgiDesktopDuplicationSource(_WindowsSource):
                 try:
                     release()
                 except Exception:
-                    pass
+                    _log.warning("DXGI release() failed during close", exc_info=True)

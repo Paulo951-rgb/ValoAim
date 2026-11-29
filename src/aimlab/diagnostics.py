@@ -36,7 +36,8 @@ def _redacted_config(cfg: AppConfig) -> dict:
     data = cfg.model_dump(mode="json")
     for section, field in (
         ("capture", "replay_path"), ("capture", "window_title"),
-        ("detection", "model_path"), ("control", "endpoint"), ("logging", "file"),
+        ("detection", "model_path"), ("control", "endpoint"),
+        ("control", "auth_token"), ("unreal", "auth_token"), ("logging", "file"),
     ):
         if data.get(section, {}).get(field):
             data[section][field] = "<redacted>"

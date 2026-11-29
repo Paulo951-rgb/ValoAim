@@ -1,10 +1,10 @@
 {
   "meta": {
-    "timestamp": "2026-11-29T14:43:28Z",
-    "git_sha": "74fa8170d5f42a85aee3dc7d4fe0af1c1dd1b137",
-    "git_dirty": false,
+    "timestamp": "2026-11-29T15:56:28Z",
+    "git_sha": "2db8b5cd1012b68f9325015b2c9485088de12d35",
+    "git_dirty": true,
     "version": "0.1.0",
-    "config_hash": "78d7a89d74379317bb2ec27e563dc2280c978422c8fd9534b42176148688b170",
+    "config_hash": "dc9895c6b314b11ae17d898484cac3fb3eba27e88e4ca6a869b888be8708d366",
     "config": {
       "version": 1,
       "capture": {
@@ -18,7 +18,7 @@
         "window_title": "",
         "capture_region": [],
         "capture_timeout_ms": 1000.0,
-        "monitor_index": 0,
+        "monitor_index": null,
         "device_index": 0,
         "output_index": 0,
         "cursor_capture": false,
@@ -103,7 +103,10 @@
         "w_visibility": 0.3,
         "max_misses": 8,
         "min_head_conf": 0.3,
-        "switch_margin": 0.15
+        "switch_margin": 0.15,
+        "require_enemy": false,
+        "include_classes": [],
+        "exclude_classes": []
       },
       "math": {
         "controller": "pid",
@@ -131,7 +134,17 @@
         "require_player_hold": true,
         "activation_key": "mouse_right"
       },
+      "unreal": {
+        "endpoint": "http://127.0.0.1:7777",
+        "auth_token": "",
+        "timeout_ms": 500.0,
+        "allow_remote": false,
+        "require_training_mode": true,
+        "max_deg_per_tick": 2.0,
+        "heartbeat_ms": 1000.0
+      },
       "performance": {
+        "profile": "custom",
         "analysis_fps": 120.0,
         "metrics_window": 600,
         "intra_op_threads": 0,

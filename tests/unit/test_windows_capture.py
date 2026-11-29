@@ -113,7 +113,7 @@ def test_wgc_timeout_is_an_error_not_a_fake_frame():
 
 def test_dxgi_adapter_returns_bgr_and_releases():
     camera = _FakeCamera()
-    source = DxgiDesktopDuplicationSource("Test Game", 120.0, capture_factory=lambda **_: camera)
+    source = DxgiDesktopDuplicationSource("", 120.0, capture_factory=lambda **_: camera)
     source.open()
     frame = source.read()
     assert frame is not None
@@ -121,3 +121,42 @@ def test_dxgi_adapter_returns_bgr_and_releases():
     assert frame.image.shape == (5, 6, 3)
     source.close()
     assert camera.released is True
+
+
+def test_wgc_monitor_index_is_one_based_and_zero_is_rejected():
+    with pytest.raises(CaptureUnavailableError, match="1-based"):
+        WindowsGraphicsCaptureSource("", 120.0, monitor_index=0, capture_factory=_FakeWgc)
+    source = WindowsGraphicsCaptureSource("", 120.0, monitor_index=2, capture_factory=_FakeWgc)
+    source.open()
+    assert source._capture.kwargs["monitor_index"] == 2
+    source.close()
+
+
+def test_wgc_primary_monitor_omits_invalid_zero_index():
+    source = WindowsGraphicsCaptureSource("", 120.0, monitor_index=None, capture_factory=_FakeWgc)
+    source.open()
+    assert source._capture.kwargs["monitor_index"] is None
+    source.close()
+
+
+def test_wgc_callback_error_is_surfaced_not_swallowed():
+    class _BadFrame:
+        frame_buffer = np.zeros((3, 4, 2), dtype=np.uint8)
+        width = 4
+        height = 3
+
+    class _Bad(_FakeWgc):
+        def start_free_threaded(self) -> None:
+            self.handlers[0](_BadFrame(), self.control)
+
+    source = WindowsGraphicsCaptureSource("", 120.0, timeout_ms=10, capture_factory=_Bad)
+    source.open()
+    with pytest.raises(CaptureError, match="conversion failed"):
+        source.read()
+    source.close()
+
+
+def test_monitor_enumeration_is_empty_off_windows():
+    from aimlab.capture.windows_enum import list_monitors
+
+    assert list_monitors() == []

@@ -106,3 +106,13 @@ def test_prediction_leads_moving_head():
     )
     assert r.correction.dx == pytest.approx(100.0)
     assert r.step_px[0] == pytest.approx(50.0)
+
+
+def test_engine_exposes_degree_step_without_calibration():
+    eng = _engine(counts_per_degree=0.0)
+    result = eng.update(crosshair_x=0, crosshair_y=0, head_x=45, head_y=0,
+                        frame_width=90, frame_height=90, t_capture=0.0, dt=0.01)
+    assert result.counts is None
+    assert result.step_deg is not None
+    assert result.step_deg[0] == pytest.approx(45.0 * 0.5)
+    assert result.step_deg[1] == 0.0

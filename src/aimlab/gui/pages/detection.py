@@ -43,6 +43,7 @@ class DetectionPage(Page):
         self.backend_combo.addItem("Colour blob (synthetic scene)", "color_blob")
         self.backend_combo.addItem("YOLO ONNX (user-supplied model)", "yolo_onnx")
         self.backend_combo.addItem("YOLO pose ONNX (keypoints)", "yolo_pose_onnx")
+        self.backend_combo.addItem("Unreal native actors (exact bridge data)", "unreal_native")
         self.backend_combo.setCurrentIndex(max(0, self.backend_combo.findData(cfg.backend)))
         form.addRow("Backend", self.backend_combo)
         self.model_combo = QComboBox()

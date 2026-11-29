@@ -83,6 +83,93 @@ def cmd_serve_harness(args) -> int:
     return 0
 
 
+def cmd_serve_unreal_sim(args) -> int:
+    import threading
+
+    from aimlab.harness.unreal_sim import make_unreal_server
+
+    server, _state = make_unreal_server(args.host, args.port, token=args.token)
+    url = f"http://{args.host}:{server.server_port}"
+    print(f"AimLab Unreal bridge simulator listening on {url}")
+    print("Set unreal.endpoint to this URL; this is a simulator, not the game.")
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        thread.join()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.shutdown()
+        server.server_close()
+    return 0
+
+
+def cmd_e2e_unreal(args) -> int:
+    import math
+    import threading
+
+    from aimlab.config.schema import AppConfig
+    from aimlab.harness.unreal_sim import make_unreal_server
+    from aimlab.pipeline import build_pipeline
+    from aimlab.unreal.source import UnrealFrameSource
+
+    server, state = make_unreal_server("127.0.0.1", 0, token=args.token)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    cfg = AppConfig()
+    cfg.capture.source = "unreal"
+    cfg.capture.stale_ms = 1000.0
+    cfg.detection.backend = "unreal_native"
+    cfg.control.backend = "unreal"
+    cfg.target.require_enemy = True
+    cfg.math.counts_per_degree = 0.0
+    cfg.math.fov_h_deg = 103.0
+    cfg.unreal.endpoint = url
+    cfg.unreal.auth_token = args.token
+    source = UnrealFrameSource(cfg.unreal, fps=120.0)
+    pipe = build_pipeline(cfg, player_hold_fn=lambda: True)
+    initial = final = None
+    frames = commands = applied = 0
+    try:
+        pipe.open()
+        source.open()
+        for i in range(args.frames):
+            frame = source.read()
+            if frame is None:
+                break
+            result = pipe.process_frame(frame)
+            frames += 1
+            if i == 0:
+                target = state.actors[0]
+                head_y = target.y - target.h / 2 + target.head_offset * target.h
+                initial = math.hypot(target.x - state.width / 2, head_y - state.height / 2)
+            if result.command is not None:
+                commands += 1
+                applied += int(result.command.applied)
+            target = state.actors[0]
+            head_y = target.y - target.h / 2 + target.head_offset * target.h
+            final = math.hypot(target.x - state.width / 2, head_y - state.height / 2)
+    finally:
+        source.close()
+        pipe.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    report = {
+        "frames": frames,
+        "commands": commands,
+        "applied": applied,
+        "initial_screen_error_px": initial,
+        "final_screen_error_px": final,
+        "converged": initial is not None and final is not None and final < initial,
+        "state": state.snapshot(),
+        "note": "Unreal protocol simulator, not the game; it proves the command path only",
+    }
+    print(json.dumps(report, indent=2, default=str))
+    return 0 if commands > 0 and applied > 0 and final is not None and initial is not None and final < initial else 1
+
+
 def cmd_e2e(args) -> int:
     import threading
 
@@ -156,12 +243,15 @@ def cmd_doctor(args) -> int:
         "dxcam": importlib.util.find_spec("dxcam") is not None,
         "pynvml": importlib.util.find_spec("pynvml") is not None,
         "PySide6": importlib.util.find_spec("PySide6") is not None,
+        "unreal_client": importlib.util.find_spec("aimlab.unreal.client") is not None,
     }
     print(json.dumps(checks, indent=2))
     if sys.platform != "win32":
         print("warning: live WGC/DXGI capture and read-only activation require Windows 11.")
     if not checks["onnx_providers"]:
         print("warning: onnxruntime is not installed; YOLO backends are unavailable.")
+    print("Unreal bridge: run `python -m aimlab.cli serve-unreal-sim` to test the protocol; "
+          "the real game must implement docs/13-unreal-integration.md.")
     return 0
 
 
@@ -261,6 +351,48 @@ def cmd_calibrate(args) -> int:
     return 0
 
 
+def cmd_dataset(args) -> int:
+    from aimlab.dataset import export_yolo, load_annotations, validate_annotations
+
+    if args.action == "validate":
+        report = validate_annotations(load_annotations(args.annotations), args.images)
+        print(json.dumps(report, indent=2))
+        return 0 if report["ok"] else 1
+    manifest = export_yolo(
+        args.annotations, args.images, args.out,
+        train=args.train, val=args.val, test=args.test, seed=args.seed,
+    )
+    print(json.dumps(manifest, indent=2))
+    return 0
+
+
+def cmd_profile(args) -> int:
+    from aimlab.optimization import PROFILES, apply_profile
+
+    cfg = _load_or_default(args.config)
+    if args.name == "custom":
+        cfg.performance.profile = "custom"
+    else:
+        cfg = apply_profile(cfg, args.name)
+    backup = None
+    if args.config:
+        backup = save_config(cfg, args.config, backup=True)
+    print(json.dumps({
+        "profile": cfg.performance.profile,
+        "analysis_fps": cfg.performance.analysis_fps,
+        "input_size": cfg.detection.input_size,
+        "intra_op_threads": cfg.performance.intra_op_threads,
+        "inter_op_threads": cfg.performance.inter_op_threads,
+        "graph_optimization": cfg.performance.graph_optimization,
+        "camera_motion": cfg.tracking.camera_motion,
+        "stale_ms": cfg.capture.stale_ms,
+        "config": args.config or None,
+        "backup": str(backup) if backup else None,
+        "available": sorted(PROFILES),
+    }, indent=2))
+    return 0
+
+
 def cmd_controllers(args) -> int:
     from aimlab.benchmark.controllers import compare_controllers, write_markdown
 
@@ -309,6 +441,17 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--frames", type=int, default=120)
     e.set_defaults(func=cmd_e2e)
 
+    us = sub.add_parser("serve-unreal-sim", help="run the documented Unreal protocol simulator")
+    us.add_argument("--host", default="127.0.0.1")
+    us.add_argument("--port", type=int, default=7777)
+    us.add_argument("--token", default="")
+    us.set_defaults(func=cmd_serve_unreal_sim)
+
+    ue = sub.add_parser("e2e-unreal", help="run pipeline -> Unreal bridge -> simulator")
+    ue.add_argument("--frames", type=int, default=80)
+    ue.add_argument("--token", default="")
+    ue.set_defaults(func=cmd_e2e_unreal)
+
     r = sub.add_parser("run", help="run one scenario and print its report")
     r.add_argument("scenario")
     r.add_argument("--frames", type=int, default=None)
@@ -346,6 +489,22 @@ def build_parser() -> argparse.ArgumentParser:
     cal.add_argument("--pairs", required=True, help="comma list of counts:degrees measurements")
     cal.add_argument("--config", help="optional config file to update (a backup is created)")
     cal.set_defaults(func=cmd_calibrate)
+
+    ds = sub.add_parser("dataset", help="validate annotations or export a deterministic YOLO dataset")
+    ds.add_argument("action", choices=["validate", "export"])
+    ds.add_argument("--annotations", required=True, help="annotation JSON")
+    ds.add_argument("--images", required=True, help="root directory containing the images")
+    ds.add_argument("--out", default="dataset", help="export directory (export only)")
+    ds.add_argument("--train", type=float, default=0.7)
+    ds.add_argument("--val", type=float, default=0.15)
+    ds.add_argument("--test", type=float, default=0.15)
+    ds.add_argument("--seed", type=int, default=0)
+    ds.set_defaults(func=cmd_dataset)
+
+    pr = sub.add_parser("profile", help="apply an explicit performance profile")
+    pr.add_argument("name", choices=["custom", "balanced", "performance", "eco"])
+    pr.add_argument("--config", help="config file to update (a backup is created)")
+    pr.set_defaults(func=cmd_profile)
 
     ctl = sub.add_parser("controllers", help="compare aim controllers (simulated)")
     ctl.add_argument("--out", help="markdown output path")

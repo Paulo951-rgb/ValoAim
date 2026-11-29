@@ -39,6 +39,11 @@ def migrate_config(raw: dict) -> dict:
             f"Config version {version} is newer than supported version "
             f"{CURRENT_CONFIG_VERSION}; update AimLab"
         )
+    # windows-capture monitor indexes are 1-based; older AimLab configs used 0 to
+    # mean "primary". Normalise that legacy value instead of passing an invalid index.
+    capture = data.get("capture")
+    if isinstance(capture, dict) and capture.get("monitor_index") == 0:
+        capture["monitor_index"] = None
     # Future migrations go here in ascending order:
     # if version < 2: data = _migrate_1_to_2(data); version = 2
     data["version"] = CURRENT_CONFIG_VERSION

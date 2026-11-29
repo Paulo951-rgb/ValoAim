@@ -113,6 +113,11 @@ class _BTrack:
         self.t_capture = t_capture
         self.class_name = det.class_name
         self.keypoints = det.keypoints
+        self.is_enemy = det.is_enemy
+        self.native_head_x = det.native_head_x
+        self.native_head_y = det.native_head_y
+        self.native_head_conf = det.native_head_conf
+        self.native_head_authoritative = det.native_head_authoritative
 
     def predict(self) -> None:
         self.kf.predict(1.0)
@@ -126,6 +131,11 @@ class _BTrack:
         self.t_capture = t_capture
         self.class_name = det.class_name
         self.keypoints = det.keypoints
+        self.is_enemy = det.is_enemy
+        self.native_head_x = det.native_head_x
+        self.native_head_y = det.native_head_y
+        self.native_head_conf = det.native_head_conf
+        self.native_head_authoritative = det.native_head_authoritative
         if self.state == TrackState.TENTATIVE and self.hits >= self.p.min_hits:
             self.state = TrackState.CONFIRMED
         elif self.state == TrackState.LOST:
@@ -158,6 +168,11 @@ class _BTrack:
             misses=self.misses,
             class_name=self.class_name,
             keypoints=self.keypoints,
+            is_enemy=self.is_enemy,
+            native_head_x=self.native_head_x,
+            native_head_y=self.native_head_y,
+            native_head_conf=self.native_head_conf,
+            native_head_authoritative=self.native_head_authoritative,
         )
 
 

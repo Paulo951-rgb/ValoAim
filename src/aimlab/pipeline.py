@@ -111,8 +111,11 @@ class Pipeline:
         self.detector.open()
 
     def close(self) -> None:
-        """Release detector resources. Safe to call after a failed open()."""
-        self.detector.close()
+        """Release detector and sink resources. Safe after a failed open()."""
+        try:
+            self.detector.close()
+        finally:
+            self.sink.close()
 
     def reset(self) -> None:
         self.tracker.reset()
@@ -218,12 +221,20 @@ class Pipeline:
                 head_vx=head_vx,
                 head_vy=head_vy,
             )
-            if aim.counts is not None:
-                command = self.sink.apply(AimCommand(dx_counts=aim.counts[0], dy_counts=aim.counts[1],
-                                                     t_capture=frame.t_capture))
+            degrees_ok = bool(getattr(self.sink, "supports_degrees", False)) and aim.step_deg is not None
+            if aim.counts is not None or degrees_ok:
+                counts = aim.counts or (0.0, 0.0)
+                deg = aim.step_deg if degrees_ok else None
+                command = self.sink.apply(AimCommand(
+                    dx_counts=counts[0], dy_counts=counts[1],
+                    t_capture=frame.t_capture,
+                    dx_deg=deg[0] if deg is not None else None,
+                    dy_deg=deg[1] if deg is not None else None,
+                    target_id=target.track_id,
+                ))
             else:
                 command = AimCommand(dx_counts=0.0, dy_counts=0.0, t_capture=frame.t_capture,
-                                     applied=False, note="uncalibrated")
+                                     applied=False, note="no correction")
         t_math1 = monotonic_now()
 
         lc = (t_det0 - frame.t_capture) * 1000.0
@@ -304,12 +315,12 @@ def build_pipeline(
     """Construct a pipeline (detector/tracker/head/selector/engine/sink) from config."""
     return Pipeline(
         cfg,
-        detector=make_detector(cfg.detection, cfg.performance),
+        detector=make_detector(cfg.detection, cfg.performance, cfg.unreal),
         tracker=make_tracker(cfg.tracking),
         head=make_head_estimator(cfg.head),
         selector=make_selector(cfg.target),
         engine=make_engine(cfg.math),
-        sink=make_sink(cfg.control),
+        sink=make_sink(cfg.control, cfg.unreal),
         crosshair_fn=crosshair_fn,
         player_hold_fn=player_hold_fn,
         enabled_fn=enabled_fn,

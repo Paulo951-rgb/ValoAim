@@ -13,9 +13,10 @@ from aimlab.gui.pages.statistics import StatisticsPage
 from aimlab.gui.pages.target import TargetPage
 from aimlab.gui.pages.simulation import SimulationPage
 from aimlab.gui.pages.tracking import TrackingPage
+from aimlab.gui.pages.unreal import UnrealPage
 
 __all__ = [
     "DashboardPage", "CapturePage", "DetectionPage", "TrackingPage",
     "TargetPage", "SimulationPage", "PerformancePage", "StatisticsPage",
-    "ConfigPage", "LogsPage", "BenchmarkPage",
+    "ConfigPage", "LogsPage", "BenchmarkPage", "UnrealPage",
 ]

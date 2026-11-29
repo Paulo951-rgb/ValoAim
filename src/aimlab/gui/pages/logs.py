@@ -86,6 +86,9 @@ class LogsPage(Page):
     def detach(self) -> None:
         logging.getLogger("aimlab").removeHandler(self.handler)
 
+    def on_close(self) -> None:
+        self.detach()
+
     def _on_record(self, record: logging.LogRecord) -> None:
         self.records.append(record)
         if len(self.records) > 5000:

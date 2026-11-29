@@ -29,6 +29,7 @@ class AimResult:
     step_px: tuple[float, float]
     counts: tuple[float, float] | None
     calibrated: bool
+    step_deg: tuple[float, float] | None = None
 
 
 def compute_error(crosshair_x: float, crosshair_y: float, head_x: float, head_y: float) -> tuple[float, float, float]:
@@ -101,21 +102,26 @@ class AimEngine:
         if stale:
             corr = AimCorrection(dx=dx, dy=dy, dist=dist, t_capture=t_capture,
                                  controller=self.controller.kind, stale=True)
-            return AimResult(correction=corr, step_px=(0.0, 0.0), counts=None, calibrated=False)
+            return AimResult(correction=corr, step_px=(0.0, 0.0), counts=None,
+                             calibrated=False, step_deg=(0.0, 0.0))
 
         step = self.controller.step(dx, dy, max(dt, _MIN_DT))
+        deg_x = deg_per_px(self.params.fov_h_deg, frame_width)
+        if frame_height is not None and frame_height > 0:
+            fov_v = self.params.fov_v_deg or vertical_fov_deg(
+                self.params.fov_h_deg, frame_width, frame_height
+            )
+            deg_y = fov_v / float(frame_height)
+        else:
+            deg_y = deg_x
+        step_deg = (step[0] * deg_x, step[1] * deg_y)
         calibrated = self.params.counts_per_degree > 0.0
         counts: tuple[float, float] | None = None
         if calibrated:
-            deg_x = deg_per_px(self.params.fov_h_deg, frame_width)
-            if frame_height is not None and frame_height > 0:
-                fov_v = self.params.fov_v_deg or vertical_fov_deg(self.params.fov_h_deg, frame_width, frame_height)
-                deg_y = fov_v / float(frame_height)
-            else:
-                deg_y = deg_x
             cx = pixels_to_counts_axis(step[0], deg_x, self.params.counts_per_degree)
             cy = pixels_to_counts_axis(step[1], deg_y, self.params.counts_per_degree)
             counts = (cx or 0.0, cy or 0.0)
         corr = AimCorrection(dx=dx, dy=dy, dist=dist, t_capture=t_capture,
                              controller=self.controller.kind, stale=False)
-        return AimResult(correction=corr, step_px=step, counts=counts, calibrated=calibrated)
+        return AimResult(correction=corr, step_px=step, counts=counts,
+                         calibrated=calibrated, step_deg=step_deg)

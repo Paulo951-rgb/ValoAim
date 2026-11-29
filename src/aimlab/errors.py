@@ -47,6 +47,26 @@ class NotConfiguredError(ControlError):
     """The official game input interface is not configured (no endpoint/device)."""
 
 
+class UnrealError(AimLabError):
+    """Base class for the Unreal game-bridge protocol."""
+
+
+class UnrealUnavailableError(UnrealError):
+    """The game bridge cannot be reached or the connection dropped."""
+
+
+class UnrealProtocolError(UnrealError):
+    """The bridge sent a malformed, unsupported or inconsistent payload."""
+
+
+class UnrealAuthError(UnrealError):
+    """Local authentication failed (missing/wrong token)."""
+
+
+class UnrealRefusedError(UnrealError):
+    """The game refused a command or is not in an authorized training session."""
+
+
 class NotValidatedOnTargetError(AimLabError):
     """Feature is implemented but cannot be validated in the current environment.
 
