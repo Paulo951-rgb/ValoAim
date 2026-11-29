@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from aimlab.detection.labels import read_onnx_metadata_names, resolve_class_names
 from aimlab.errors import DetectionError
 from aimlab.system import available_inference_providers, select_providers
 
@@ -30,6 +31,9 @@ class ModelInfo:
     output_shapes: list[list[int | None]] = field(default_factory=list)
     opset: int | None = None
     providers: list[str] = field(default_factory=list)
+    family: str = ""
+    class_names: list[str] = field(default_factory=list)
+    metadata: dict[str, str] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -109,11 +113,42 @@ def inspect_onnx_model(path: str | Path) -> ModelInfo:
 
     valid = bool(inputs and outputs)
     error = "" if valid else "model has no input or no output"
+    family = ""
+    if outputs:
+        out = outputs[0]
+        if len(out) == 4:
+            family = "yolov2"
+        elif len(out) == 3:
+            family = "yolov8"
+            dims = [d for d in out[1:3] if isinstance(d, int)]
+            channels = min(dims) if len(dims) == 2 else (dims[0] if dims else None)
+            if channels == 85:
+                family = "yolov5"
+            elif channels is not None and channels < 100 and (channels - 5) % 3 == 0:
+                family = "yolov8-pose"
+    metadata = {prop.key: prop.value for prop in model.metadata_props}
+    n_classes = None
+    if outputs:
+        out = outputs[0]
+        if len(out) == 4 and len(out) > 1 and isinstance(out[1], int):
+            n_classes = out[1] // 5 - 5
+        elif len(out) == 3:
+            dims = [d for d in out[1:3] if isinstance(d, int)]
+            if dims:
+                channels = min(dims) if len(dims) == 2 else dims[0]
+                if family == "yolov8-pose":
+                    n_classes = 1
+                else:
+                    n_classes = channels - (5 if family == "yolov5" else 4)
+    class_names = read_onnx_metadata_names(p) or resolve_class_names(p, [], n_classes)
+    if family == "yolov8-pose" and not class_names:
+        class_names = ["person"]
     return ModelInfo(
         path=str(p), exists=True, size_bytes=size, valid=valid, error=error,
         input_names=input_names, input_shapes=inputs,
         output_names=output_names, output_shapes=outputs,
-        opset=opset, providers=providers, warnings=warnings,
+        opset=opset, providers=providers, family=family,
+        class_names=class_names, metadata=metadata, warnings=warnings,
     )
 
 

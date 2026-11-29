@@ -23,10 +23,10 @@ detection:
   model_path: ''
   input_size: 640
   provider: ''
-  class_names:
-  - person
-  class_ids:
-  - 0
+  model_family: auto
+  class_names: []
+  class_names_file: ''
+  class_ids: []
   keypoint_names:
   - nose
   - left_eye
@@ -116,6 +116,10 @@ control:
 performance:
   analysis_fps: 120.0
   metrics_window: 600
+  intra_op_threads: 0
+  inter_op_threads: 0
+  execution_mode: sequential
+  graph_optimization: all
 logging:
   level: INFO
   file: ''

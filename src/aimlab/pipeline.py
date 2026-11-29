@@ -175,7 +175,8 @@ class Pipeline:
             list(detections), frame.t_capture, (frame.width, frame.height), camera_motion
         )
         tracks = [
-            self.head.update(tr, dict(tr.keypoints) if tr.keypoints else None)
+            self.head.update(tr, {name: (x, y, conf) for name, x, y, conf in tr.keypoints}
+                             if tr.keypoints else None)
             for tr in tracks
         ]
         self.head.prune({tr.track_id for tr in tracks})
@@ -303,7 +304,7 @@ def build_pipeline(
     """Construct a pipeline (detector/tracker/head/selector/engine/sink) from config."""
     return Pipeline(
         cfg,
-        detector=make_detector(cfg.detection),
+        detector=make_detector(cfg.detection, cfg.performance),
         tracker=make_tracker(cfg.tracking),
         head=make_head_estimator(cfg.head),
         selector=make_selector(cfg.target),

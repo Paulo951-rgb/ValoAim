@@ -12,6 +12,7 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from aimlab.analysis import analyze_path
 from aimlab.capture.factory import make_source
 from aimlab.control.activation import Activation
 from aimlab.clock import monotonic_now
@@ -128,6 +129,31 @@ class RunWorker(QObject):
             if self.pipeline is not None:
                 self.stats.emit(self.pipeline.snapshot(), result)
             self._last_stats = now
+
+
+class AnalysisWorker(QObject):
+    """Run the offline image/video analyzer off the GUI thread."""
+
+    finished = Signal(object)  # AnalysisReport
+    error = Signal(str)
+
+    def __init__(self, cfg: AppConfig, input_path: str, output_dir: str,
+                 max_frames: int | None = None) -> None:
+        super().__init__()
+        self.cfg = cfg.model_copy(deep=True)
+        self.input_path = input_path
+        self.output_dir = output_dir
+        self.max_frames = max_frames
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            report = analyze_path(self.input_path, self.cfg, self.output_dir,
+                                  max_frames=self.max_frames, annotate=True)
+            self.finished.emit(report)
+        except Exception as exc:  # noqa: BLE001
+            _log.exception("analysis failed")
+            self.error.emit(f"{type(exc).__name__}: {exc}")
 
 
 class BenchmarkWorker(QObject):

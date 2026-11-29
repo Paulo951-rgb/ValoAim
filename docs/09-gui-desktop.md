@@ -30,18 +30,21 @@ MainWindow                         RunWorker.run()
 - The GUI never calls `detect()`, `process_frame()` or `read()` on the GUI thread.
 - `BenchmarkWorker` runs scenarios sequentially in its own `QThread`; it is separate
   from the live pipeline and the UI warns if both would run at once.
+- `AnalysisWorker` runs `aimlab.analysis.analyze_path` in a `QThread` for the
+  Capture page's **Analyze file → report** button. It writes the annotated artifact
+  and JSON report without touching the live pipeline or injecting input.
 
 ## Pages and real data
 
 | Page | Data source | What is real |
 |---|---|---|
 | Dashboard | `MetricsSnapshot`, `ProcessResult` | FPS, P50/P95/P99, CPU/RAM, detections, tracks, target head, error, controller step, assist state |
-| Capture | `SourceInfo` | backend, resolution, reported FPS, `validated_here`, `validated_on_target`; WGC/DXGI fail explicitly |
-| Detection | live snapshot + `inspect_onnx_model` | backend, threshold, inference P50, count, ONNX inputs/outputs/opset/providers |
+| Capture | `SourceInfo` + `list_windows` | backend, resolution, reported FPS, `validated_here`, `validated_on_target`; Windows window picker, optional crop, and offline **Analyze file → report**; WGC/DXGI fail explicitly |
+| Detection | live snapshot + `inspect_onnx_model` | backend, threshold, inference P50, count, ONNX inputs/outputs/opset/providers/family/class names; model-folder picker and **Load names** |
 | Tracking | `ProcessResult.tracks` | per-track id, state, box, confidence, head confidence, hits/misses, target lock |
 | Target Selection | `ProcessResult.target` + config | policy controls (mode, zone, lock, weights, visibility, head-confidence gate), live selected target |
 | Aim Controller | `simulate_step_response` | settle time, overshoot, final error, convergence, plotted trajectory |
-| Performance | `MetricsSnapshot` | capture/detect FPS, P50/P95/P99, mean/min/max, per-stage latency, drops/errors, CPU/RAM/GPU/VRAM |
+| Performance | `MetricsSnapshot` | capture/detect FPS, P50/P95/P99, mean/min/max, per-stage latency, drops/errors, CPU/RAM/GPU/VRAM, total-latency history graph |
 | Statistics | `ProcessResult` stream | session frames, detections, unique tracks, target acquisitions/switches, commands, applied commands, duration, average FPS, JSON export |
 | Settings | `AppConfig` schema | every field with its Pydantic description as a tooltip; atomic save with backup |
 | Logs | `logging` records + `build_diagnostic_report` | live records, export, redacted diagnostic JSON |
@@ -86,11 +89,13 @@ counters and recent errors. It does not include image content. See
 
 ## Validation performed here
 
-- 221 tests pass in the Linux container (including 9 GUI tests).
+- 244 tests pass in the Linux container (including 11 GUI tests and 5 real-model
+  integration tests when the optional assets are present).
 - GUI tests instantiate the full window, run a 30-frame synthetic pipeline, read the
   Dashboard cards, exercise Settings save/backup, run controller simulation,
   execute `BenchmarkWorker` directly, verify log delivery and verify onboarding
-  state.
+  state. The window picker returns an empty list off Windows; the analysis button
+  is exercised through the same `AnalysisWorker` path in manual runs.
 - The Qt window has been instantiated and rendered with `QT_QPA_PLATFORM=offscreen`.
   It has **not** been visually inspected on a Windows 11 display.
 

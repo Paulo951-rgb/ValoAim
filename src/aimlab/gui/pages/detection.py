@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -19,7 +21,7 @@ from PySide6.QtWidgets import (
 from aimlab.gui.controller import AimLabController
 from aimlab.gui.pages.base import Page
 from aimlab.gui.widgets import Card, PathEdit, StatusBadge, VideoPreview
-from aimlab.models import inspect_onnx_model
+from aimlab.models import discover_models, inspect_onnx_model
 
 
 def _ints(text: str) -> list[int]:
@@ -43,13 +45,35 @@ class DetectionPage(Page):
         self.backend_combo.addItem("YOLO pose ONNX (keypoints)", "yolo_pose_onnx")
         self.backend_combo.setCurrentIndex(max(0, self.backend_combo.findData(cfg.backend)))
         form.addRow("Backend", self.backend_combo)
+        self.model_combo = QComboBox()
+        self.model_combo.addItem("Manual path", "")
+        form.addRow("Models folder", self.model_combo)
+        self.refresh_models_button = QPushButton("Refresh models")
+        self.refresh_models_button.clicked.connect(self._refresh_models)
+        form.addRow("", self.refresh_models_button)
         self.model_edit = PathEdit("file", "ONNX model (*.onnx);;All files (*)")
         self.model_edit.set_path(cfg.model_path)
         form.addRow("ONNX model", self.model_edit)
+        self.family_combo = QComboBox()
+        for label, value in (
+            ("Auto (output shape)", "auto"),
+            ("YOLOv8 / YOLO11", "yolov8"),
+            ("YOLOv5", "yolov5"),
+            ("YOLOv2 grid", "yolov2"),
+        ):
+            self.family_combo.addItem(label, value)
+        self.family_combo.setCurrentIndex(max(0, self.family_combo.findData(cfg.model_family)))
+        form.addRow("Model family", self.family_combo)
+        self.class_names_file_edit = PathEdit("file", "Class names (*.names *.txt *.json);;All files (*)")
+        self.class_names_file_edit.set_path(cfg.class_names_file)
+        form.addRow("Class names file", self.class_names_file_edit)
         model_actions = QHBoxLayout()
         self.inspect_button = QPushButton("Inspect model")
         self.inspect_button.clicked.connect(self._inspect)
+        self.load_names_button = QPushButton("Load names")
+        self.load_names_button.clicked.connect(self._load_names)
         model_actions.addWidget(self.inspect_button)
+        model_actions.addWidget(self.load_names_button)
         model_actions.addStretch(1)
         form.addRow("", model_actions)
         self.conf_spin = QDoubleSpinBox()
@@ -67,6 +91,7 @@ class DetectionPage(Page):
         self.input_spin.setValue(cfg.input_size)
         form.addRow("Model input size", self.input_spin)
         self.class_names_edit = QLineEdit(", ".join(cfg.class_names))
+        self.class_names_edit.setPlaceholderText("Empty = sidecar / ONNX metadata / COCO-80")
         form.addRow("Class names", self.class_names_edit)
         self.class_ids_edit = QLineEdit(", ".join(str(i) for i in cfg.class_ids))
         self.class_ids_edit.setPlaceholderText("Empty = keep all classes")
@@ -109,19 +134,44 @@ class DetectionPage(Page):
         self.body.addWidget(self.preview, 1)
 
         self.backend_combo.currentIndexChanged.connect(self._update_enabled)
+        self.model_combo.currentIndexChanged.connect(self._select_registry_model)
+        self._refresh_models()
         self._update_enabled()
         controller.preview.connect(self.preview.set_frame)
         controller.stats.connect(self._on_stats)
         controller.source_info.connect(lambda _info: None)
         self.controller = controller
 
+    def _refresh_models(self) -> None:
+        current = self.model_edit.path() if hasattr(self, "model_edit") else ""
+        self.model_combo.blockSignals(True)
+        self.model_combo.clear()
+        self.model_combo.addItem("Manual path", "")
+        for path in discover_models(Path("models")):
+            self.model_combo.addItem(path.name, str(path))
+        if current:
+            index = self.model_combo.findData(current)
+            if index >= 0:
+                self.model_combo.setCurrentIndex(index)
+        self.model_combo.blockSignals(False)
+
+    def _select_registry_model(self, _index: int) -> None:
+        path = str(self.model_combo.currentData() or "")
+        if path:
+            self.model_edit.set_path(path)
+
     def _update_enabled(self) -> None:
         yolo = self.backend_combo.currentData() in ("yolo_onnx", "yolo_pose_onnx")
         self.model_edit.setEnabled(yolo)
+        self.model_combo.setEnabled(yolo)
+        self.refresh_models_button.setEnabled(yolo)
         self.inspect_button.setEnabled(yolo)
         self.input_spin.setEnabled(yolo)
+        self.family_combo.setEnabled(yolo)
         self.class_names_edit.setEnabled(yolo)
+        self.class_names_file_edit.setEnabled(yolo)
         self.class_ids_edit.setEnabled(yolo)
+        self.load_names_button.setEnabled(yolo)
 
     def _inspect(self) -> None:
         path = self.model_edit.path()
@@ -136,20 +186,43 @@ class DetectionPage(Page):
             f"inputs: {info.input_names} {info.input_shapes}",
             f"outputs: {info.output_names} {info.output_shapes}",
             f"providers: {info.providers}",
+            f"family: {info.family}",
+            f"classes: {len(info.class_names)}",
         ]
         if info.error:
             lines.append(f"error: {info.error}")
         for warning in info.warnings:
             lines.append(f"warning: {warning}")
+        if info.class_names:
+            lines.append("class names: " + ", ".join(info.class_names[:12]))
+            if len(info.class_names) > 12:
+                lines.append(f"... {len(info.class_names) - 12} more")
         self.model_info.setPlainText("\n".join(lines))
         self.status_badge.set_state("model valid" if info.valid else "model invalid",
                                     "success" if info.valid else "danger")
+
+    def _load_names(self) -> None:
+        path = self.model_edit.path()
+        if not path:
+            QMessageBox.warning(self, "No model", "Choose an ONNX file first.")
+            return
+        info = inspect_onnx_model(path)
+        if not info.valid:
+            QMessageBox.critical(self, "Invalid model", info.error or "model is invalid")
+            return
+        if not info.class_names:
+            QMessageBox.warning(self, "No names", "No sidecar, ONNX metadata or COCO-80 names were found.")
+            return
+        self.class_names_edit.setText(", ".join(info.class_names))
+        self.status_badge.set_state(f"{len(info.class_names)} class names loaded", "success")
 
     def _apply(self) -> None:
         try:
             cfg = self.controller.cfg.model_copy(deep=True)
             cfg.detection.backend = str(self.backend_combo.currentData())
             cfg.detection.model_path = self.model_edit.path()
+            cfg.detection.model_family = str(self.family_combo.currentData())
+            cfg.detection.class_names_file = self.class_names_file_edit.path()
             cfg.detection.conf_threshold = float(self.conf_spin.value())
             cfg.detection.nms_iou = float(self.nms_spin.value())
             cfg.detection.input_size = int(self.input_spin.value())

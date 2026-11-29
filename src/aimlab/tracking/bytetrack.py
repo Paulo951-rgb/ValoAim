@@ -111,6 +111,7 @@ class _BTrack:
         self.age = 1
         self.conf = det.conf
         self.t_capture = t_capture
+        self.class_name = det.class_name
         self.keypoints = det.keypoints
 
     def predict(self) -> None:
@@ -123,6 +124,7 @@ class _BTrack:
         self.misses = 0
         self.conf = det.conf
         self.t_capture = t_capture
+        self.class_name = det.class_name
         self.keypoints = det.keypoints
         if self.state == TrackState.TENTATIVE and self.hits >= self.p.min_hits:
             self.state = TrackState.CONFIRMED
@@ -154,6 +156,7 @@ class _BTrack:
             age=self.age,
             hits=self.hits,
             misses=self.misses,
+            class_name=self.class_name,
             keypoints=self.keypoints,
         )
 

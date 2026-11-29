@@ -1,0 +1,39 @@
+{
+  "model": "/tmp/yolo11n.onnx",
+  "video": "/tmp/vtest.avi",
+  "frames": 120,
+  "conf": 0.3,
+  "results": {
+    "320": {
+      "input_size": 320,
+      "frames": 120,
+      "fps": 72.45,
+      "p50_ms": 13.378,
+      "p95_ms": 15.93,
+      "p99_ms": 16.223,
+      "mean_detections": 7.63,
+      "max_detections": 10
+    },
+    "480": {
+      "input_size": 480,
+      "frames": 120,
+      "fps": 33.68,
+      "p50_ms": 29.381,
+      "p95_ms": 31.619,
+      "p99_ms": 34.171,
+      "mean_detections": 7.15,
+      "max_detections": 10
+    },
+    "640": {
+      "input_size": 640,
+      "frames": 120,
+      "fps": 19.44,
+      "p50_ms": 50.757,
+      "p95_ms": 56.518,
+      "p99_ms": 58.543,
+      "mean_detections": 7.01,
+      "max_detections": 9
+    }
+  },
+  "platform_note": "Linux CPU container; not a Windows/GPU measurement."
+}

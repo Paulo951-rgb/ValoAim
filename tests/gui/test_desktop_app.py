@@ -10,7 +10,7 @@ pytest.importorskip("PySide6.QtWidgets")
 
 from aimlab.config.loader import load_config
 from aimlab.gui.onboarding import FirstRunDialog
-from aimlab.gui.workers import BenchmarkWorker
+from aimlab.gui.workers import AnalysisWorker, BenchmarkWorker
 
 
 def _wait_until(qapp, predicate, timeout: float = 12.0) -> bool:
@@ -122,6 +122,43 @@ def test_logs_page_receives_records(window, qapp):
     qapp.processEvents()
     assert page.table.rowCount() >= 1
     assert "hello from a real log record" in page.table.item(page.table.rowCount() - 1, 3).text()
+
+
+def test_capture_page_exposes_window_picker_and_region(window, qapp):
+    page = window.pages[1]
+    assert page.window_combo.count() >= 1
+    page.source_combo.setCurrentIndex(page.source_combo.findData("wgc"))
+    qapp.processEvents()
+    assert page.window_combo.isEnabled()
+    assert page.region_edit.isEnabled()
+    page.region_edit.setText("10,20,300,400")
+    assert page._parse_region() == [10, 20, 300, 400]
+
+
+def test_analysis_worker_runs_real_offline_pipeline(tmp_path, qapp):
+    import cv2
+    import numpy as np
+
+    from aimlab.config.schema import AppConfig
+
+    image = np.zeros((160, 240, 3), dtype=np.uint8)
+    cv2.rectangle(image, (100, 40), (140, 130), (0, 0, 255), -1)
+    source = tmp_path / "frame.png"
+    cv2.imwrite(str(source), image)
+    cfg = AppConfig()
+    cfg.detection.backend = "color_blob"
+    cfg.detection.blob_min_area = 20
+    cfg.tracking.min_hits = 1
+    worker = AnalysisWorker(cfg, str(source), str(tmp_path / "out"))
+    reports, errors = [], []
+    worker.finished.connect(reports.append)
+    worker.error.connect(errors.append)
+    worker.run()
+    assert not errors
+    assert len(reports) == 1
+    assert reports[0].frames == 1
+    assert reports[0].total_detections >= 1
+    assert (tmp_path / "out" / "report.json").is_file()
 
 
 def test_onboarding_exposes_limits(window):

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtWidgets import QGridLayout, QWidget
 
 from aimlab.gui.controller import AimLabController
 from aimlab.gui.pages.base import Page
-from aimlab.gui.widgets import Card
+from aimlab.gui.widgets import Card, PlotSeries, ResponsePlot
 
 
 class PerformancePage(Page):
@@ -36,7 +38,11 @@ class PerformancePage(Page):
         for col in range(6):
             grid.setColumnStretch(col, 1)
         self.body.addLayout(grid)
-        self.body.addStretch(1)
+        self.plot = ResponsePlot()
+        self.plot.setMinimumHeight(180)
+        self.body.addWidget(self.plot, 1)
+        self._started = time.monotonic()
+        self._history: list[tuple[float, float]] = []
         controller.stats.connect(self._on_stats)
 
     def _on_stats(self, snap, _result) -> None:
@@ -67,3 +73,8 @@ class PerformancePage(Page):
                                     "no telemetry" if res.gpu_percent is None else "")
         self.cards["vram"].set_value("n/a" if res.vram_mb is None else f"{res.vram_mb:.0f} MB",
                                      "no telemetry" if res.vram_mb is None else "")
+        if snap.latency_total_ms is not None:
+            self._history.append((time.monotonic() - self._started, snap.latency_total_ms.p50))
+            self._history = self._history[-180:]
+            self.plot.set_series([PlotSeries("total P50", list(self._history), "#4fd1c5")],
+                                 "Total latency over time", "s", "ms")

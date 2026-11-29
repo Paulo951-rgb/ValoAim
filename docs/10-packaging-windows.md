@@ -13,7 +13,8 @@ to package if tests fail. The `windows` extra includes `windows-capture` (WGC),
 `dxcam` (DXGI), `pynvml` (NVIDIA telemetry), PySide6 and ONNX Runtime. On a
 DirectML-only machine use `.[windows-dml]` instead, which installs
 `onnxruntime-directml`. PyInstaller collects Qt plugins, OpenCV, numpy, ONNX Runtime,
-the optional capture modules and the `config/default.yaml` data file.
+the optional capture modules, `config/default.yaml`, `docs/` and any `.onnx` files
+present in `models/` at build time. Models are not downloaded by the application.
 
 ## Clean-machine procedure
 
@@ -27,10 +28,15 @@ the optional capture modules and the `config/default.yaml` data file.
 5. Confirm `%LOCALAPPDATA%\AimLab\config\config.yaml` is created on first run and
    that saving from Settings creates `*.backup-*.yaml`.
 6. Run Benchmark for `static` and `multi`; record FPS, P50/P95/P99 and match rate.
-7. Export the diagnostic JSON and confirm no window title, replay path, model path,
+7. Put `yolo11n.onnx` in `models/`, open Detection, press **Inspect model** and
+   **Load names**, then analyse a real video with **Analyze file → report**; confirm
+   the annotated MP4 and `report.json` are produced.
+8. Run `python -m aimlab.cli analyze --input ... --model ...` from the source
+   checkout and compare its P50/P95/P99 with the GUI numbers.
+9. Export the diagnostic JSON and confirm no window title, replay path, model path,
    endpoint, activation key value or username appears.
-8. Record OS build, CPU, GPU, driver and whether ONNX Runtime selected CPU or a GPU
-   provider in the release notes.
+10. Record OS build, CPU, GPU, driver and whether ONNX Runtime selected CPU or a GPU
+    provider in the release notes.
 
 ## Installer notes
 
@@ -44,7 +50,7 @@ the optional capture modules and the `config/default.yaml` data file.
 ## What was and was not verified
 
 The PyInstaller spec was exercised in this Linux container (PyInstaller 6.22.3,
-Python 3.13, 221 tests passing): it produced `dist/AimLab/AimLab`, bundled
+Python 3.13, 244 tests passing): it produced `dist/AimLab/AimLab`, bundled
 `_internal/config/default.yaml`, and `AimLab --help` ran successfully. That validates
 the spec mechanics and the data-file path, not Windows behaviour.
 

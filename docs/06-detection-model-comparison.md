@@ -1,10 +1,9 @@
 # Detection model comparison and decision
 
 The brief requires comparing detection approaches before choosing one. This document
-records the comparison and the **provisional** decision. No accuracy number below is
-presented as measured here: only the colour-blob detector was measured (synthetic
-scene). All learned-model numbers must be produced on the Windows target with a
-labelled clip before any of them is claimed.
+records the comparison and the **provisional** decision. Real YOLO11n and
+YOLO11n-pose inference latency is measured on real images/video in this container;
+**accuracy (mAP/head error) is not claimed** because no labelled clip was supplied.
 
 ## Candidates
 
@@ -44,10 +43,8 @@ labelled clip before any of them is claimed.
   labelled head dataset and is the highest-effort option.
 
 The `yolo_onnx` adapter (letterbox → decode → NMS → scale-back) is implemented and
-its post-processing is unit-tested, so swapping in a model is a configuration change,
-not a rewrite. A YOLO-pose ONNX adapter and COCO-17 keypoint propagation are now
-implemented and fixture-tested; RT-DETR remains unimplemented. A real pose model
-would be added behind the same `Detector` interface.
+tested on real YOLO11n/YOLO11n-pose/TinyYOLOv2 models. Swapping in another compatible
+model is a configuration change, not a rewrite. RT-DETR remains unimplemented.
 
 ## What must be measured on target before finalising
 
@@ -57,8 +54,19 @@ would be added behind the same `Detector` interface.
 3. Fill a table identical to `benchmarks/bench-*.md` and compare.
 4. Only then replace "provisional" with a measured decision.
 
-## Why not a learned model here
+## Measured real-model latency (not accuracy)
 
-There is no GPU, no model file, and no game imagery in this environment. Training or
-claiming accuracy without data would violate the project rule against fabricated
-results. The adapter and contracts are ready; the data and target are not.
+120 frames of OpenCV `vtest.avi`, CPU provider, no warm-up excluded:
+
+| Input | FPS | P50 | P95 | P99 |
+|---:|---:|---:|---:|---:|
+| 320 | 72.45 | 13.38 ms | 15.93 ms | 16.22 ms |
+| 480 | 33.68 | 29.38 ms | 31.62 ms | 34.17 ms |
+| 640 | 19.44 | 50.76 ms | 56.52 ms | 58.54 ms |
+
+YOLO11n-pose has a fixed 640 input in the tested export: 4 detections on `bus.jpg`,
+17 keypoints per detection, detection P50 110.8 ms (one frame). TinyYOLOv2 decodes 5
+detections at 416.
+
+These are latency measurements, not accuracy measurements. A labelled clip is still
+required for mAP@0.5, head-point error and per-class recall.

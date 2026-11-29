@@ -19,6 +19,7 @@ from aimlab.control.activation import KeyboardActivation
 from aimlab.config.schema import AppConfig
 from aimlab.contracts import Detection, Frame, Track, TrackState
 from aimlab.detection.color_blob import ColorBlobDetector
+from aimlab.detection.labels import resolve_class_names
 from aimlab.evaluation import evaluate_scenario
 from aimlab.head.estimator import HeadEstimator, HeadParams, anatomical_head
 from aimlab.math.aim_engine import AimEngine, AimParams
@@ -355,11 +356,46 @@ def _pipeline_checks() -> list[CheckResult]:
     return out
 
 
+def _generic_checks() -> list[CheckResult]:
+    import tempfile
+
+    import cv2
+
+    from aimlab.analysis import analyze_path
+
+    out: list[CheckResult] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        model = root / "model.onnx"
+        model.write_bytes(b"not-an-onnx-graph")
+        model.with_suffix(".names").write_text("alpha\nbeta\n", encoding="utf-8")
+        names = resolve_class_names(model)
+        out.append(CheckResult("generic", "class_name_sidecar", "alpha,beta", "exact",
+                               ",".join(names), names == ["alpha", "beta"]))
+
+        cfg = _cfg()
+        cfg.detection.backend = "color_blob"
+        cfg.detection.blob_hsv_low = [0, 120, 90]
+        cfg.detection.blob_hsv_high = [12, 255, 255]
+        cfg.detection.blob_min_area = 20
+        cfg.tracking.min_hits = 1
+        image = np.zeros((160, 240, 3), dtype=np.uint8)
+        cv2.rectangle(image, (100, 40), (140, 130), (0, 0, 255), -1)
+        image_path = root / "frame.png"
+        cv2.imwrite(str(image_path), image)
+        report = analyze_path(image_path, cfg, root / "out")
+        ok = report.frames == 1 and report.total_detections >= 1 and bool(report.annotated_output)
+        out.append(CheckResult("generic", "offline_analysis", "1 frame, >=1 detection, artifact", "-",
+                               f"frames={report.frames}, detections={report.total_detections}",
+                               ok))
+    return out
+
+
 def run_validation() -> ValidationReport:
     cfg = _cfg()
     report = ValidationReport(meta=collect_meta(cfg))
     for group in (_math_checks, _calibration_checks, _tracking_checks, _head_checks,
-                  _target_checks, _detection_checks, _pipeline_checks):
+                  _target_checks, _detection_checks, _pipeline_checks, _generic_checks):
         try:
             report.checks.extend(group())
         except Exception as exc:  # robustness: a crashed group is a failed check, not a crash

@@ -165,6 +165,65 @@ def cmd_doctor(args) -> int:
     return 0
 
 
+def cmd_analyze(args) -> int:
+    from aimlab.analysis import analyze_path
+
+    cfg = _load_or_default(args.config)
+    if args.model:
+        cfg.detection.backend = "yolo_onnx"
+        cfg.detection.model_path = str(Path(args.model).expanduser().resolve())
+    if args.pose:
+        cfg.detection.backend = "yolo_pose_onnx"
+        cfg.detection.model_path = str(Path(args.pose).expanduser().resolve())
+    if args.family:
+        cfg.detection.model_family = args.family
+    if args.class_names:
+        cfg.detection.class_names = [x.strip() for x in args.class_names.split(",") if x.strip()]
+    if args.class_ids:
+        cfg.detection.class_ids = [int(x) for x in args.class_ids.split(",") if x.strip()]
+    if args.class_names_file:
+        cfg.detection.class_names_file = args.class_names_file
+    if args.conf is not None:
+        cfg.detection.conf_threshold = float(args.conf)
+    if args.input_size:
+        cfg.detection.input_size = int(args.input_size)
+    if args.provider:
+        cfg.detection.provider = args.provider
+    if args.intra_op_threads is not None:
+        cfg.performance.intra_op_threads = int(args.intra_op_threads)
+    if args.inter_op_threads is not None:
+        cfg.performance.inter_op_threads = int(args.inter_op_threads)
+    out = args.out or str(Path("artifacts") / f"analyze-{Path(args.input).stem}")
+    report = analyze_path(args.input, cfg, out, max_frames=args.max_frames,
+                          annotate=not args.no_annotate)
+    print(json.dumps({
+        "input": report.input,
+        "model": report.model,
+        "backend": report.backend,
+        "frames": report.frames,
+        "processing_fps": report.processing_fps,
+        "unique_track_ids": report.unique_track_ids,
+        "total_detections": report.total_detections,
+        "latency_p50_ms": report.latency_p50_ms,
+        "latency_p95_ms": report.latency_p95_ms,
+        "latency_p99_ms": report.latency_p99_ms,
+        "detect_p50_ms": report.detect_p50_ms,
+        "detect_p95_ms": report.detect_p95_ms,
+        "detect_p99_ms": report.detect_p99_ms,
+        "report": str(Path(out) / "report.json"),
+        "annotated_output": report.annotated_output,
+    }, indent=2))
+    return 0
+
+
+def cmd_model_info(args) -> int:
+    from aimlab.models import inspect_onnx_model
+
+    info = inspect_onnx_model(args.model)
+    print(json.dumps(info.to_dict(), indent=2))
+    return 0 if info.valid else 1
+
+
 def cmd_run(args) -> int:
     from aimlab.evaluation import evaluate_scenario
     from aimlab.sim.scenarios import build_scenario
@@ -255,6 +314,29 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--frames", type=int, default=None)
     r.add_argument("--config", default=None)
     r.set_defaults(func=cmd_run)
+
+    a = sub.add_parser("analyze", help="analyze a local image, image directory or video")
+    a.add_argument("--input", required=True, help="image, image directory or video")
+    a.add_argument("--model", help="YOLO ONNX model path")
+    a.add_argument("--pose", help="YOLO pose ONNX model path (keypoints)")
+    a.add_argument("--family", choices=["auto", "yolov8", "yolov5", "yolov2"], default=None)
+    a.add_argument("--class-names", help="comma-separated class names")
+    a.add_argument("--class-ids", help="comma-separated class ids to keep")
+    a.add_argument("--class-names-file", help=".names/.txt/.json class-name sidecar")
+    a.add_argument("--conf", type=float, default=None)
+    a.add_argument("--input-size", type=int, default=None)
+    a.add_argument("--provider", help="auto, cpu, cuda, tensorrt, dml/directml, openvino")
+    a.add_argument("--intra-op-threads", type=int, default=None)
+    a.add_argument("--inter-op-threads", type=int, default=None)
+    a.add_argument("--max-frames", type=int, default=None)
+    a.add_argument("--out", help="output directory")
+    a.add_argument("--config", help="config yaml path")
+    a.add_argument("--no-annotate", action="store_true")
+    a.set_defaults(func=cmd_analyze)
+
+    mi = sub.add_parser("model-info", help="inspect an ONNX model without inference")
+    mi.add_argument("model")
+    mi.set_defaults(func=cmd_model_info)
 
     c = sub.add_parser("config-default", help="write the default config")
     c.add_argument("--path", default="config/default.yaml")

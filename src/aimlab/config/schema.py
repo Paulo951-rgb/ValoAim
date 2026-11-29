@@ -56,8 +56,20 @@ class DetectionConfig(_Base):
     provider: str = Field(
         "", description="ONNX Runtime provider preference: auto, cpu, cuda, tensorrt, dml/directml, openvino."
     )
-    class_names: list[str] = Field(default_factory=lambda: ["person"], description="Class names for the model (metadata/validation).")
-    class_ids: list[int] = Field(default_factory=lambda: [0], description="Class ids kept by the YOLO backend. Empty = keep all.")
+    model_family: Literal["auto", "yolov8", "yolov5", "yolov2"] = Field(
+        "auto", description="ONNX detector family. auto reads the output shape (YOLO11 shares the YOLOv8 layout)."
+    )
+    class_names: list[str] = Field(
+        default_factory=list,
+        description="Class names in model order. Empty = sidecar/ONNX metadata/COCO-80 fallback.",
+    )
+    class_names_file: str = Field(
+        "", description="Optional .names/.txt/.json sidecar; used when class_names is empty."
+    )
+    class_ids: list[int] = Field(
+        default_factory=list,
+        description="Class ids kept by the ONNX backend. Empty = keep all classes.",
+    )
     keypoint_names: list[str] = Field(
         default_factory=lambda: [
             "nose", "left_eye", "right_eye", "left_ear", "right_ear",
@@ -174,6 +186,14 @@ class ControlConfig(_Base):
 class PerformanceConfig(_Base):
     analysis_fps: float = Field(120.0, gt=0, description="Target analysis (detect+track) rate.")
     metrics_window: int = Field(600, ge=10, description="Samples kept for percentile latencies.")
+    intra_op_threads: int = Field(0, ge=0, description="ONNX Runtime intra-op threads; 0 = runtime default.")
+    inter_op_threads: int = Field(0, ge=0, description="ONNX Runtime inter-op threads; 0 = runtime default.")
+    execution_mode: Literal["sequential", "parallel"] = Field(
+        "sequential", description="ONNX Runtime execution mode for models with independent branches."
+    )
+    graph_optimization: Literal["all", "basic", "extended", "disabled"] = Field(
+        "all", description="ONNX Runtime graph optimization level."
+    )
 
 
 class LoggingConfig(_Base):

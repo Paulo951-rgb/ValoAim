@@ -9,13 +9,13 @@ inference, or the real game until re-measured on target.
 ## Delivered
 
 - `src/aimlab/` — 15 subpackages, typed contracts, pipeline, async runner, CLI.
-- `tests/` — 221 tests (unit + synthetic + replay + GUI/offscreen).
+- `tests/` — 244 tests (unit + synthetic + replay + GUI/offscreen + real-model integration).
 - `config/default.yaml` — generated, documented, hash-stable.
 - `docs/01..10` — audit, proposed architecture, blocking questions, detailed
   architecture, interface contracts, detection comparison, controller comparison,
   this status, GUI architecture, packaging, plus `docs/quality-audit.md`.
 - `packaging/` — PyInstaller spec, portable-zip build script and WiX MSI script.
-- `docs/validation-report.{md,json}` — 32 automatic checks.
+- `docs/validation-report.{md,json}` — 34 automatic checks.
 - `benchmarks/bench-*.{json,md}` — 10 scenarios, reproducible metadata.
 - `scripts/` — install/run for Windows and Linux.
 
@@ -23,7 +23,7 @@ inference, or the real game until re-measured on target.
 
 ### Automated tests
 ```
-221 passed
+244 passed
 ```
 
 Covers contracts, config backup/hash, controllers, aim engine, analysis, Kalman
@@ -35,7 +35,7 @@ state bus, logging, meta, pipeline E2E, replay E2E, threaded runner, benchmark w
 ONNX model inspection + fixture inference, diagnostics redaction, and the PySide6
 window/live worker/config/simulation/logs/benchmark GUI paths.
 
-### Automatic validation — 32/32 passed
+### Automatic validation — 34/34 passed
 `docs/validation-report.md`. Highlights:
 
 | Module | Check | Measured |
@@ -119,9 +119,9 @@ Full evidence is in `docs/quality-audit.md`. Summary:
 | Capture abstraction + synthetic + replay | **Done** | tests, benchmark |
 | WGC / DXGI capture | **Partial** | real adapters around optional libraries; Windows 11 target validation pending; explicit error off target |
 | Real CV detection (blob) | **Done** | detection checks |
-| YOLO inference | **Partial** | CPU box/pose inference tested with generated ONNX fixtures; no real model/accuracy claim |
+| YOLO inference | **Done (real models)** | YOLO11n boxes and YOLO11n-pose tested on real image/video; TinyYOLOv2 tested; YOLOv5 decoder unit-tested only |
 | RT-DETR | **Not done** | documented, not implemented |
-| Pose/keypoint head pipeline | **Partial** | YOLO-pose decode + keypoint propagation + head mode implemented and fixture-tested; real model accuracy unvalidated |
+| Pose/keypoint head pipeline | **Done (real model)** | YOLO11n-pose keypoints propagate through tracker and head estimator; fixed 640 input detected |
 | Head estimation + confidence | **Done (synthetic)** | checks; shape completion needs prior full box; pose not validated |
 | Tracking (Kalman + ByteTrack) | **Done** | checks; measured motion limits documented |
 | Target selection + lock + zone | **Done** | checks |
@@ -135,7 +135,17 @@ Full evidence is in `docs/quality-audit.md`. Summary:
 | Config persistence + backup + hash | **Done** | tests |
 | 10 real scenarios | **Done (synthetic)** | benchmark |
 | End-to-end on real game | **Not done** | needs Windows target + game |
+| Generic offline image/video analysis | **Done** | `aimlab analyze`, annotated artifact + JSON report, real YOLO11n video |
 | Docs, scripts, tests, benchmarks, logs | **Done** | this repo |
+
+## Generic vision update (2026-11-29)
+
+The project direction is now a **generic computer-vision workbench**, independent of
+any commercial game. The real-data evidence is in
+`docs/11-generic-vision-analysis.md`: YOLO11n at 320/480/640 on 120 real video
+frames, a full 120-frame annotated analysis (601 detections, 11 track ids), real
+pose keypoints, and real TinyYOLOv2 decoding. The 34-check validation includes
+class-name sidecars and offline analysis.
 
 ## Explicit non-claims
 

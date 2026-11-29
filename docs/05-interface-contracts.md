@@ -39,7 +39,8 @@ falls back to the previous timestamp delta, then to `1/analysis_fps`.
 | `conf` | float | detection confidence `[0,1]` |
 | `temp_id` | int | per-frame temporary id (not a track id) |
 | `t_capture` | float | frame timestamp |
-| `keypoints` | tuple[tuple[float,float,float], ...] | optional pose keypoints `(x, y, conf)` in frame pixels |
+| `class_name` | str | optional model class label (e.g. `person`); empty if unknown |
+| `keypoints` | tuple[tuple[str,float,float,float], ...] | optional pose keypoints `(name, x, y, conf)` in frame pixels |
 
 Derived: `cx`, `cy`, `area`, `as_xyxy()`. Raises `ContractError` on `w/h <= 0` or bad conf.
 
@@ -54,7 +55,8 @@ Derived: `cx`, `cy`, `area`, `as_xyxy()`. Raises `ContractError` on `w/h <= 0` o
 | `age, hits, misses` | int | track bookkeeping |
 | `head_x, head_y` | float\|None | head point, both set or both None |
 | `head_conf` | float | head confidence `[0,1]` |
-| `keypoints` | tuple[tuple[float,float,float], ...] | pose keypoints propagated from the detection, if any |
+| `class_name` | str | class label propagated from the detection |
+| `keypoints` | tuple[tuple[str,float,float,float], ...] | pose keypoints propagated from the detection, if any |
 
 Derived: `cx`, `cy`, `has_head`. Raises `ContractError` if only one of head_x/head_y is set.
 
@@ -287,14 +289,14 @@ All models use `extra="forbid"`. Every field has a description in the schema.
 | Section | Fields |
 |---|---|
 | `capture` | `source, width, height, target_fps, replay_path, loop, stale_ms, window_title, capture_region, capture_timeout_ms, monitor_index, device_index, output_index, cursor_capture, draw_border` |
-| `detection` | `backend, task, conf_threshold, nms_iou, model_path, input_size, provider, class_names, class_ids, keypoint_names, blob_hsv_low, blob_hsv_high, blob_min_area` |
+| `detection` | `backend, task, conf_threshold, nms_iou, model_path, input_size, provider, model_family, class_names, class_names_file, class_ids, keypoint_names, blob_hsv_low, blob_hsv_high, blob_min_area` |
 | `tracking` | `high_thresh, low_thresh, match_iou, center_gate, max_lost, max_lost_ms, min_hits, kalman_std_weight_position, kalman_std_weight_velocity, camera_motion, cmc_max_size, cmc_min_response` |
 | `head` | `mode, anatomical_ratio, min_conf, smoothing_alpha, smoothing_window, shape_completion, shape_tolerance, shape_history, shape_conf_factor` |
 | `target` | `mode, zone_radius_px, max_dist_px, lock_ms, w_distance, w_confidence, w_stability, w_visibility, max_misses, min_head_conf, switch_margin` |
 | `math` | `controller, kp, ki, kd, integral_clamp, deadzone_px, max_step_px, max_speed_px_s, curve, time_based, reference_fps, prediction_ms, fov_h_deg, fov_v_deg, counts_per_degree` |
 | `control` | `backend, endpoint, http_timeout_ms, auth_token, require_player_hold, activation_key, max_counts_per_tick` |
 | `version` | integer schema version; missing is treated as 1, future versions are rejected |
-| `performance` | `analysis_fps, metrics_window` |
+| `performance` | `analysis_fps, metrics_window, intra_op_threads, inter_op_threads, execution_mode, graph_optimization` |
 | `logging` | `level, file` (`file=""` disables the file handler) |
 
 `config/loader.py`:

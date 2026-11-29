@@ -17,6 +17,9 @@ datas = [
 docs = project_root / "docs"
 if docs.is_dir():
     datas.append((str(docs), "docs"))
+models = project_root / "models"
+if models.is_dir():
+    datas.append((str(models), "models"))
 
 hidden_imports = [
     "onnxruntime",

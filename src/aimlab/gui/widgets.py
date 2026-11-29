@@ -122,12 +122,15 @@ class VideoPreview(QWidget):
         self._image: QImage | None = None
         self._frame: Frame | None = None
         self._result: ProcessResult | None = None
+        self._trails: dict[int, list[tuple[float, float]]] = {}
         self.show_boxes = True
+        self.show_trails = True
 
     def clear(self) -> None:
         self._image = None
         self._frame = None
         self._result = None
+        self._trails.clear()
         self.update()
 
     def set_frame(self, frame: Frame, result: ProcessResult | None = None) -> None:
@@ -140,6 +143,16 @@ class VideoPreview(QWidget):
                              QImage.Format.Format_RGB888).copy()
         self._frame = frame
         self._result = result
+        if result is not None:
+            live = {tr.track_id for tr in result.tracks}
+            for tid in list(self._trails):
+                if tid not in live:
+                    del self._trails[tid]
+            for tr in result.tracks:
+                point = ((tr.head_x, tr.head_y) if tr.has_head
+                         else (tr.x + tr.w / 2.0, tr.y + tr.h / 2.0))
+                self._trails.setdefault(tr.track_id, []).append(point)
+                self._trails[tr.track_id] = self._trails[tr.track_id][-60:]
         self.update()
 
     def _image_rect(self) -> QRectF:
@@ -159,7 +172,7 @@ class VideoPreview(QWidget):
         if self._image is None or self._frame is None:
             painter.setPen(QColor(MUTED))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
-                             "No live preview\nStart a synthetic or replay source")
+                             "No live preview\nStart a replay/video or Windows capture source")
             return
         target = self._image_rect()
         painter.drawImage(target, self._image)
@@ -177,6 +190,18 @@ class VideoPreview(QWidget):
         for det in self._result.detections:
             painter.drawRect(QRectF(pt(det.x, det.y), pt(det.x + det.w, det.y + det.h)))
         target_id = self._result.target.track_id if self._result.target and self._result.target.valid else None
+        if self.show_trails:
+            for tid, trail in self._trails.items():
+                if len(trail) < 2:
+                    continue
+                color = QColor(ACCENT if tid == target_id else SUCCESS)
+                color.setAlpha(120)
+                painter.setPen(QPen(color, 1.5))
+                path = QPainterPath()
+                path.moveTo(pt(*trail[0]))
+                for point in trail[1:]:
+                    path.lineTo(pt(*point))
+                painter.drawPath(path)
         for tr in self._result.tracks:
             if tr.state == TrackState.CONFIRMED:
                 color = QColor(ACCENT if tr.track_id == target_id else SUCCESS)
@@ -191,7 +216,7 @@ class VideoPreview(QWidget):
             painter.drawRect(QRectF(pt(tr.x, tr.y), pt(tr.x + tr.w, tr.y + tr.h)))
             painter.setPen(QPen(color, 1))
             painter.setFont(QFont("Segoe UI", 8))
-            label = f"#{tr.track_id} {tr.state.value} {tr.conf:.2f}"
+            label = f"#{tr.track_id} {tr.class_name or 'object'} {tr.state.value} {tr.conf:.2f}"
             if tr.has_head:
                 label += f" head {tr.head_conf:.2f}"
             painter.drawText(pt(tr.x, tr.y) + QPointF(2, -4), label)
@@ -222,10 +247,15 @@ class ResponsePlot(QWidget):
         self.setMinimumHeight(230)
         self._series: list[PlotSeries] = []
         self._title = "Controller response"
+        self._x_label = "ms"
+        self._y_label = ""
 
-    def set_series(self, series: list[PlotSeries], title: str = "Controller response") -> None:
+    def set_series(self, series: list[PlotSeries], title: str = "Controller response",
+                   x_label: str = "ms", y_label: str = "") -> None:
         self._series = series
         self._title = title
+        self._x_label = x_label
+        self._y_label = y_label
         self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802 - Qt API
@@ -261,8 +291,10 @@ class ResponsePlot(QWidget):
                          f"{ymin:.1f}")
         painter.drawText(QRectF(2, area.top() - 8, 42, 16), Qt.AlignmentFlag.AlignRight,
                          f"{ymax:.1f}")
-        painter.drawText(QRectF(area.right() - 50, area.bottom() + 4, 50, 16),
-                         Qt.AlignmentFlag.AlignRight, f"{xmax:.0f} ms")
+        painter.drawText(QRectF(area.right() - 80, area.bottom() + 4, 80, 16),
+                         Qt.AlignmentFlag.AlignRight, f"{xmax:.1f} {self._x_label}")
+        if self._y_label:
+            painter.drawText(QRectF(4, 6, 42, 16), Qt.AlignmentFlag.AlignLeft, self._y_label)
         for series in self._series:
             if not series.points:
                 continue

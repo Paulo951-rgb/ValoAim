@@ -1,190 +1,209 @@
-# AimLab — Computer-Vision Aim-Assist Research Harness
+# AimLab — generic computer-vision analysis and aim research harness
 
-A modular, testable research harness for aim assistance in a **developer-sanctioned
-test shooter** that reproduces VALORANT-like mechanics (characters, bots, hitboxes,
-weapons, movement, shooting).
+AimLab is a modular Windows/Linux desktop application for **real computer-vision
+analysis** of images, videos and captured windows: object detection, pose/keypoint
+extraction, multi-object tracking, target selection, a measured aim controller,
+performance instrumentation and a PySide6 GUI.
 
-> **Scope and ethics.** This project targets the developers' own test environment
-> only. It does not target, interact with, or bypass anti-cheat in any commercial
-> game. Aim corrections are delivered **exclusively** through the game's documented,
-> authorised input interface; that adapter is deliberately unimplemented here because
-> the interface specification is not available in this environment. The player always
-> keeps control of firing — the system never triggers a shot.
+The project is deliberately **game-agnostic**. It does not contain a Valorant,
+Roblox or other commercial-game aimbot, does not bypass anti-cheat, and does not
+synthesise game input. The only movement sink implemented here is a documented local
+HTTP reference transport for a developer-controlled harness. A real game adapter is
+out of scope unless the game's owner publishes and authorises an input API.
 
-## Status at a glance
+## What is real and measured here
 
-This repository was built in a **headless Linux container (CPU only, no display, no
-GPU, no game)**. Everything that can be real and tested here *is* real and tested;
-everything that needs the Windows target or the game is clearly marked as
-unvalidated. Nothing is faked.
-
-| Component | State here | Notes |
+| Component | State | Evidence |
 |---|---|---|
-| Typed contracts, config (backup + hash) | **Implemented, tested** | `contracts.py`, `config/` |
-| Math engine + P / PID / interpolation / curve controllers | **Implemented, tested** | `math/` |
-| Tracking (Kalman + ByteTrack association) | **Implemented, tested** | `tracking/`; fast-motion gate, time-based loss, resolution rescale |
-| Head estimation (anatomical / pose / temporal / shape completion) | **Implemented, tested** | `head/` |
-| Target selection (auto / nearest / zone / lock) | **Implemented, tested** | `target/` |
-| Activation state machine (player-held) | **Implemented, tested** | `control/assist.py` |
-| Detection — colour blob | **Implemented, tested** | real CV on rendered frames |
-| Detection — YOLO ONNX (boxes) | CPU inference **tested with a generated ONNX fixture**; real-model accuracy **not validated** | `onnxruntime`; no model shipped |
-| Detection — YOLO pose ONNX | **Implemented, tested with fixture** | COCO-17 keypoints propagate to the head estimator |
-| Capture — synthetic | **Implemented, tested** | drives the whole pipeline |
-| Capture — image/video replay | **Implemented, tested** | seam for real game frames |
-| Capture — WGC / DXGI | **Adapters implemented; Windows validation pending** | optional `windows-capture` / `dxcam`; explicit error off Windows |
-| Aim sink — recording | **Implemented, tested** | records commands, moves nothing |
-| Aim sink — HTTP/JSON reference | **Implemented, tested** | documented POST contract + explicit ACK; local harness proves the transport |
-| Aim sink — official game API | **Not implemented / not validated** | needs the official API spec |
-| Calibration | **Implemented, tested** | `aimlab calibrate --pairs counts:degrees` |
-| Read-only activation | **Implemented, tested off Windows** | `GetAsyncKeyState`; never synthesises input |
-| GPU/VRAM telemetry | **Implemented, optional** | NVML when available; otherwise `n/a` |
-| Metrics, async runner, staleness rejection | **Implemented, tested** | `metrics/`, `runner.py` |
-| Validation + reproducible benchmark | **Implemented, run** | `docs/validation-report.md`, `benchmarks/` |
-| GUI (PySide6) | **Implemented, tested offscreen** | `gui/`; 11 pages (incl. Target Selection, Performance, Statistics), live metrics, config editor, benchmarks; not visually validated on Windows |
+| Capture — image/video replay | **Implemented, tested** | `tests/replay`, `aimlab analyze` |
+| Capture — synthetic test scene | **Implemented, tested** | `tests/synthetic`, benchmark |
+| Capture — WGC / DXGI adapters | **Implemented; Windows validation pending** | real adapters around optional `windows-capture`/`dxcam`; explicit error off Windows |
+| Detection — colour blob | **Implemented, tested** | synthetic scene, validation |
+| Detection — YOLOv8/YOLO11 boxes | **Implemented, tested on real YOLO11n** | COCO-80 image/video inference |
+| Detection — YOLOv8/YOLO11 pose | **Implemented, tested on real YOLO11n-pose** | COCO-17 keypoints |
+| Detection — YOLOv5 | **Decoder implemented, unit-tested** | no real YOLOv5 model was supplied |
+| Detection — YOLOv2 | **Implemented, tested on real TinyYOLOv2** | 416×416 grid decode |
+| Class-name resolution | **Implemented, tested** | config → sidecar → ONNX metadata → COCO-80/VOC-20 |
+| Head estimation | **Implemented, tested** | anatomical + pose keypoints + temporal smoothing + shape completion |
+| Tracking | **Implemented, tested** | Kalman + ByteTrack association, time-based loss, resolution rescale |
+| Target selection | **Implemented, tested** | nearest / zone / auto, confidence, visibility, lock |
+| Math engine | **Implemented, tested** | P, PID, interpolation, curve controllers |
+| Player-held activation | **Implemented, tested off Windows** | read-only key reader; no fire path exists |
+| Aim sink | **Recording + local HTTP reference** | `aimlab e2e` moves a local harness crosshair |
+| Metrics | **Implemented, measured** | capture/detect/total latency P50/P95/P99, FPS, CPU, RAM, NVML GPU/VRAM when available |
+| GUI | **Implemented, tested offscreen** | 11 pages, live preview, model picker, window picker, analysis export, benchmark |
+| Offline analysis | **Implemented, tested** | annotated image/video + JSON report, no input injection |
+| Packaging | **PyInstaller spec + Windows scripts** | not built/validated on a Windows 11 machine here |
 
-## Architecture
-
-```
- FrameSource ──► Frame ──► Detector ──► Tracker ──► HeadEstimator
- (synthetic/                 (boxes)     (Kalman +    (head point +
-  replay)                                  ByteTrack)   confidence)
-                                                             │
-                          TargetSelector ◄───────────────────┘
-                                 │  TargetState
-                    AssistStateMachine (player hold gate)
-                                 │  ACTIVE?
-                          AimEngine (P/PID/interp/curve)
-                                 │  AimCommand (counts + timestamp)
-                              AimSink  (recording | official game API*)
-```
-
-`*` the game-API sink is intentionally unimplemented (see scope).
-
-The capture and processing threads communicate through a **latest-wins bounded
-slot** (`state/bus.py`); frames older than `capture.stale_ms` are rejected before
-detection and counted. See `docs/04-architecture-detailed.md`.
-
-## Quickstart (development, Linux/macOS)
+## Quickstart
 
 ```bash
-python -m venv .venv && . .venv/bin/activate
+python -m venv .venv
+. .venv/bin/activate              # Windows: .venv\Scripts\activate
 pip install -e ".[dev,gui,onnx]"
 pytest -q
 python -m aimlab.cli validate
-python -m aimlab.cli benchmark
 ```
 
-Windows install: `scripts/install_windows.ps1` (Python 3.11+; no GPU assumed).
+Windows install: `scripts/install_windows.ps1`. For a DirectML-only GPU use
+`pip install -e ".[windows-dml]"` instead of the CUDA-oriented extra.
 
-Desktop app:
+### Add a model
+
+No model is downloaded at runtime. Put `.onnx` files in `models/` or fetch the
+optional test assets:
 
 ```bash
-python -m aimlab.gui
+python scripts/fetch_test_assets.py --out models
+python -m aimlab.cli model-info models/yolo11n.onnx
 ```
 
-On Linux headless use `QT_QPA_PLATFORM=offscreen`; the Qt runtime also needs `libEGL` (see `docs/09-gui-desktop.md`).
+The GUI **Detection** page lists `models/*.onnx`, resolves class names from a
+`.names`/`.txt`/`.json` sidecar or ONNX metadata, and shows the model family and
+input shape before inference.
+
+### Analyse an image or video
+
+```bash
+python -m aimlab.cli analyze \
+  --input clip.mp4 \
+  --model models/yolo11n.onnx \
+  --class-ids 0 \
+  --conf 0.30 \
+  --max-frames 120 \
+  --out artifacts/clip
+```
+
+Outputs:
+
+- `artifacts/clip/report.json` — per-frame detections, tracks, heads, target and
+  latency;
+- `artifacts/clip/annotated.mp4` (or `annotated_000000.jpg` for an image).
+
+The same operation is available from the GUI **Capture** page: choose a replay
+video/image, press **Analyze file → report**.
 
 ## Commands
 
 | Command | Purpose |
 |---|---|
-| `python -m aimlab.cli validate` | Run 32 automatic checks → `docs/validation-report.{md,json}` |
-| `python -m aimlab.cli benchmark` | Run all 10 scenarios → `benchmarks/bench-*.{json,md}` |
+| `python -m aimlab.cli analyze --input ... --model ...` | Real detector + tracker + report on an image, directory or video |
+| `python -m aimlab.cli model-info model.onnx` | Inspect input/output shapes, opset, providers, family, class names |
+| `python -m aimlab.cli validate` | Run 34 automatic module checks → `docs/validation-report.{md,json}` |
+| `python -m aimlab.cli benchmark` | Run the 10 synthetic scenarios → `benchmarks/bench-*.{json,md}` |
 | `python -m aimlab.cli controllers` | Controller comparison → `docs/controller-comparison.md` |
-| `python -m aimlab.cli scenarios` | List the 10 mandatory scenarios |
-| `python -m aimlab.cli run static --frames 300` | Run one scenario, print its report |
-| `python -m aimlab.cli hardware` | Detected CPU/RAM/ONNX providers |
-| `python -m aimlab.cli doctor` | Check Windows capture, ONNX and Qt prerequisites |
-| `python -m aimlab.cli calibrate --pairs 400:10,200:5 --config config/default.yaml` | Fit counts-per-degree and save it (with backup) |
-| `python -m aimlab.cli e2e --frames 120` | Pipeline → HTTP sink → local harness; verifies commands are acknowledged and move the harness crosshair (not the game) |
-| `python -m aimlab.cli serve-harness --port 8765` | Run the local reference endpoint for the `http_json` sink |
-| `python -m aimlab.gui` | PySide6 desktop app (Dashboard, Capture, Detection, Tracking, Target Selection, Aim Controller, Performance, Statistics, Settings, Logs, Benchmark) |
-| `python -m aimlab.cli config-default` | Write `config/default.yaml` |
+| `python -m aimlab.cli run static --frames 300` | One scenario, printed report |
+| `python -m aimlab.cli hardware` / `doctor` | Runtime/providers and Windows capture/ONNX/Qt prerequisites |
+| `python -m aimlab.cli e2e --frames 120` | Pipeline → local HTTP sink → harness; proves transport, not a game |
+| `python -m aimlab.cli serve-harness --port 8765` | Local reference endpoint for the `http_json` sink |
+| `python -m aimlab.gui` | Desktop application |
+| `python scripts/benchmark_real.py --model ... --video ...` | Reproducible real-model benchmark at 320/480/640 |
+| `python scripts/fetch_test_assets.py` | Optional test images/models; checksums printed |
 
-## Measured results (this environment, CPU only, 1280×720 synthetic)
+## Architecture
 
-- **Tests:** 221 passed (headless + 9 GUI/offscreen).
-- **Validation:** 32/32 checks passed (`docs/validation-report.md`).
-- **Benchmark:** 121–152 measured FPS end-to-end (capture→detect→track→math),
-  detection match rate 1.000 on 9/10 scenarios and 0.973 over the 2000-frame
-  long session; P50 total latency ≈ 2.2–2.7 ms (one representative run; see
-  `benchmarks/`).
-- **Tracking:** the 2000-frame two-bot session yields 2 ids (was 4); the
-  1280×720 → 960×540 → 1600×900 scenario yields 1 id (was 3).
+```
+FrameSource ──► Frame ──► Detector ──► Tracker ──► HeadEstimator
+(image/video/               (blob,       (Kalman +    (anatomical or
+ synthetic/WGC/DXGI)        YOLO ONNX)   ByteTrack)   pose keypoints)
+                                                   │
+                    TargetSelector ◄───────────────┘
+                           │
+                 AssistStateMachine (player-held, read-only)
+                           │
+                    AimEngine (P/PID/interp/curve)
+                           │
+                    AimSink (recording | local HTTP reference)
+```
 
-These numbers describe the synthetic harness on this Linux CPU. They are **not**
-claims about Windows, GPU inference, or the real game.
+Capture and processing are asynchronous through a latest-wins bounded slot; frames
+older than `capture.stale_ms` are rejected and counted. All timestamps use one
+monotonic clock. See `docs/04-architecture-detailed.md`.
+
+## Measured results (Linux CPU container, not Windows/GPU)
+
+### Real YOLO11n on real assets
+
+Assets: Ultralytics `yolo11n.onnx` (SHA-256 `634279b4…c053b`), `bus.jpg`, OpenCV
+`vtest.avi` (120 frames). Run `scripts/benchmark_real.py`; each size processes all 120 frames.
+
+| Input size | FPS | P50 | P95 | P99 | Mean detections |
+|---:|---:|---:|---:|---:|---:|
+| 320 | 72.45 | 13.38 ms | 15.93 ms | 16.22 ms | 7.63 |
+| 480 | 33.68 | 29.38 ms | 31.62 ms | 34.17 ms | 7.15 |
+| 640 | 19.44 | 50.76 ms | 56.52 ms | 58.54 ms | 7.01 |
+
+Full 120-frame analysis at 640 with `--class-ids 0`: **601 detections, 11 track ids,
+16.7 FPS end-to-end, total P50 50.9 ms, P95 84.9 ms, P99 86.5 ms**. The annotated
+MP4 decodes to 120 frames (768×576).
+
+Pose model `yolo11n-pose.onnx` on `bus.jpg`: 4 detections, 3 tracks, 17 COCO
+keypoints per detection. Its fixed 640 input is detected and overrides a conflicting
+config value instead of failing at inference.
+
+TinyYOLOv2 on `bus.jpg`: 5 detections after the 416×416 grid decode.
+
+### Synthetic pipeline benchmark
+
+Latest run: 122.6–148.4 FPS, P50 2.2–2.7 ms, detection match 1.000 on 9/10
+scenarios and 0.973 over 2000 frames (two same-coloured bots merge while overlapping).
+Artifacts: `benchmarks/bench-*.{json,md}`.
+
+These numbers describe this Linux CPU container. They are not Windows, GPU or
+real-game measurements.
 
 ## Configuration
 
-`config/default.yaml` is generated and documented field-by-field in
-`docs/05-interface-contracts.md`. Loading never overwrites a file without first
-writing a timestamped `*.backup-*.yaml`; the loader also returns a stable SHA-256 of the
-effective config, which is embedded in every report.
+`config/default.yaml` is generated from the typed Pydantic schema and documented
+field-by-field in `docs/05-interface-contracts.md`. Loading never overwrites an
+existing file without a timestamped backup; the loader returns a stable SHA-256 of
+the effective configuration. Important generic fields:
 
-## Coordinates, units, time
+- `detection.model_path`, `model_family` (`auto`, `yolov8`, `yolov5`, `yolov2`);
+- `detection.class_names`, `class_names_file`, `class_ids`;
+- `detection.input_size`, `provider` (`auto`, `cpu`, `cuda`, `tensorrt`, `dml`,
+  `openvino`);
+- `performance.intra_op_threads`, `inter_op_threads`, `execution_mode`,
+  `graph_optimization`;
+- `capture.source` (`replay`, `wgc`, `dxgi`, `synthetic`), `capture_region`,
+  `window_title`, `monitor_index`;
+- tracking/head/target/math/control parameters.
 
-- Image origin top-left; `x` right, `y` down; pixels.
-- `Frame.t_capture`, `Detection.t_capture`, `AimCommand.t_capture` are **monotonic
-  seconds** from one shared clock (`clock.monotonic_now`).
-- Angles are degrees; FOV is horizontal; counts are mouse counts.
+## Known limitations
 
-Full field-by-field contracts: `docs/05-interface-contracts.md`.
+1. **No Windows execution here.** WGC/DXGI adapters and the packaged `.exe` are
+   implemented but not validated on Windows 11; they raise explicit errors rather
+   than fabricating frames.
+2. **No game input adapter.** Aim corrections can only be recorded or sent to the
+   local HTTP reference harness. No commercial game is targeted.
+3. **YOLOv5 has no real-model test.** The decoder is unit-tested; supply a YOLOv5
+   ONNX file to validate it end to end.
+4. **Pose model input is fixed at 640** in the tested export. AimLab detects and
+   applies the model's static shape, but cannot make a fixed-shape model accept 320.
+5. **CPU measurements only.** CUDA/TensorRT/DirectML provider selection is
+   implemented and refuses unavailable providers, but no GPU was present here.
+6. **Tracking is not perfect.** Two overlapping same-coloured synthetic bots merge;
+   the long-session match rate is 0.973. Fast motion and occlusion limits are
+   documented in `docs/quality-audit.md`.
+7. **No model shipped.** COCO/VOC names are built in, but weights are not; check the
+   model licence before redistribution.
+8. **GUI visual/DPI validation pending.** It is tested offscreen on Linux.
+9. **RT-DETR is documented but not implemented.** See
+   `docs/06-detection-model-comparison.md`.
 
 ## Project layout
 
 ```
 src/aimlab/
   contracts.py errors.py clock.py geometry.py meta.py system.py pipeline.py runner.py cli.py
-  config/ detection/ capture/ preprocess/ sim/ tracking/ head/ target/ math/
+  analysis.py models.py
+  config/ capture/ detection/ preprocess/ sim/ tracking/ head/ target/ math/
   control/ metrics/ state/ validation/ benchmark/ logging/ gui/
-tests/gui (PySide6, offscreen)
-tests/unit  tests/synthetic  tests/replay
-config/default.yaml   docs/   benchmarks/   scripts/
+tests/unit  tests/synthetic  tests/replay  tests/gui  tests/integration
+models/  config/default.yaml  docs/  benchmarks/  scripts/  packaging/
 ```
 
-## Known limitations (explicit)
-
-1. WGC/DXGI adapters are implemented around optional libraries but have **not been
-   executed on Windows 11** here. They raise `NotValidatedOnTargetError` /
-   `CaptureUnavailableError` off target and never fabricate frames. The official
-   game input API is still unimplemented; the `http_json` sink is only a documented
-   reference transport.
-2. YOLO box/pose inference is tested with a generated ONNX fixture, not with a
-   real person model or a real game clip. Real-model accuracy and latency remain
-   unvalidated. RT-DETR is documented but not implemented.
-3. The colour-blob detector is real but only valid for the synthetic scene; it is
-   not a person detector.
-4. Two same-coloured bots fuse into one blob while they overlap. Ids survive the
-   merge (`max_lost_ms=1000`), but the aim point is the merged centre until they
-   separate; blobs longer than ~1 s can still fragment one id.
-5. Tracking is stable up to the measured motion limits (800/1600/3200 px/s at
-   30/60/120 fps; reversals 1000/2000/2400 px/s). Above them ids fragment.
-6. Head shape completion needs ≥3 prior full-box frames; an occlusion present
-   from the first frame keeps the anatomical bias.
-7. GPU/VRAM telemetry requires NVIDIA NVML (`pynvml`). Without it, those metrics
-   are reported as `None`, never fabricated.
-8. The GUI is implemented and tested offscreen on Linux; it has not been visually
-   validated on a Windows 11 display or at non-100% DPI scaling. WGC/DXGI capture
-   and the official game API remain blocked in the GUI exactly as in the CLI.
-9. Camera-motion compensation is implemented and unit-tested on synthetic shifts;
-   it has not been tuned on real game footage.
-10. Head/pose accuracy depends on the supplied model; no model is shipped.
-9. All benchmark numbers are from the synthetic harness on Linux CPU.
-
-Defects found and fixed during the quality audit (with exact before/after
-measurements) are listed in `docs/quality-audit.md`.
-
-## Path to the Windows target
-
-1. Install `.[windows]` (or `.[windows-dml]` on DirectML) on Windows 11 and run
-   `aimlab doctor`; validate WGC and DXGI frame rate/latency on the target.
-2. Implement `control/game_api.py` against the documented input API; use
-   `aimlab calibrate` to measure counts-per-degree on target.
-3. Plug a real detector (ONNX YOLO/RT-DETR) and record a real clip into
-   `ReplaySource` to validate detection before going live.
-4. Re-run `aimlab validate` and `aimlab benchmark` on target; compare to
-   `docs/06-detection-model-comparison.md`.
-
-See `docs/08-final-status.md` for the precise done/not-done matrix, `docs/09-gui-desktop.md`
-for the desktop architecture, and `docs/10-packaging-windows.md` for packaging.
+See `docs/08-final-status.md` for the precise done/not-done matrix,
+`docs/11-generic-vision-analysis.md` for the generic analysis workflow,
+`docs/09-gui-desktop.md` for the GUI, and `docs/10-packaging-windows.md` for Windows
+packaging.

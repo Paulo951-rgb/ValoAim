@@ -10,3 +10,11 @@ dist/
 *.log
 .agent_tmp/
 config/*.backup-*
+models/*.onnx
+artifacts/
+*.spec.bak
+models/*.jpg
+models/*.jpeg
+models/*.png
+models/*.avi
+models/*.mp4

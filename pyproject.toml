@@ -54,6 +54,7 @@ testpaths = ["tests"]
 addopts = "-q -p no:pytestqt"
 markers = [
     "gui: desktop GUI tests (require PySide6 and an offscreen platform on Linux)",
+    "integration: tests that use optional real assets and skip when absent",
 ]
 
 [tool.coverage.run]
