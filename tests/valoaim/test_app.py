@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+from valoaim.app.controller import ApplicationController
+from valoaim.contracts import RunState, ConnectionState
+from valoaim.game import SimulatedActor, SimulatedGame, SimulatorServer
+from valoaim.settings import Settings, SettingsStore
+
+
+def settings(tmp_path: Path, **kwargs) -> Settings:
+    base = dict(
+        capture_source="synthetic",
+        model_path=str(tmp_path / "missing.onnx"),
+        analysis_fps=120,
+        game_endpoint="",
+        assist_enabled=False,
+        auto_fire_enabled=False,
+    )
+    base.update(kwargs)
+    return Settings(**base)
+
+
+def wait_until(predicate, timeout=3.0):
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_synthetic_pipeline_runs_and_stops(tmp_path):
+    controller = ApplicationController(settings(tmp_path), max_frames=60, scenario="static")
+    try:
+        assert controller.start()
+        assert wait_until(lambda: controller.frames_processed >= 20)
+        snapshot = controller.snapshot()
+        assert snapshot.run_state is RunState.RUNNING
+        assert snapshot.n_detections >= 2
+        assert snapshot.n_tracks >= 2
+        assert snapshot.latency_total_ms is not None
+        assert snapshot.detect_fps > 0
+        assert snapshot.model is not None and snapshot.model.backend == "synthetic_demo"
+        assert controller.errors == []
+    finally:
+        controller.stop()
+    assert controller.state is RunState.IDLE
+    assert controller.frames_processed >= 20
+
+
+def test_missing_model_without_fallback_fails_explicitly(tmp_path):
+    controller = ApplicationController(
+        settings(tmp_path), max_frames=10, allow_synthetic_fallback=False
+    )
+    assert not controller.start()
+    assert controller.state is RunState.ERROR
+    assert "model" in controller.last_error.lower()
+    controller.stop()
+
+
+def test_game_disconnect_invalidates_native_state(tmp_path):
+    game = SimulatedGame(width=1280, height=720)
+    game.actors = [
+        SimulatedActor(101, "yoru", "red", True, True, True, True, 323.0, 472.0, w=46, h=104),
+        SimulatedActor(102, "jett", "blue", False, True, True, True, 843.0, 352.0, w=46, h=104),
+    ]
+    server = SimulatorServer(game=game).start()
+    controller = ApplicationController(
+        settings(tmp_path, game_endpoint=server.url), max_frames=1000, scenario="static"
+    )
+    try:
+        assert controller.start()
+        assert wait_until(lambda: controller.latest_snapshot is not None
+                          and controller.latest_snapshot.connection is ConnectionState.TRAINING_READY)
+        assert controller.snapshot().native_actors == 2
+        server.stop()
+        assert wait_until(lambda: controller.snapshot().connection is ConnectionState.ERROR, timeout=3.0)
+        snapshot = controller.snapshot()
+        assert snapshot.native_actors == 0
+        assert not snapshot.training_active
+        # Any remaining target is CV-only, never the stale native actor.
+        assert snapshot.target is None or snapshot.target.native_actor_id is None
+    finally:
+        controller.stop()
+        try:
+            server.stop()
+        except Exception:
+            pass
+
+
+def test_training_fire_sends_shots_through_game(tmp_path):
+    game = SimulatedGame(width=1280, height=720)
+    game.actors = [
+        SimulatedActor(101, "yoru", "red", True, True, True, True, 323.0, 472.0, w=46, h=104, distance_m=10.0),
+        SimulatedActor(102, "jett", "blue", False, True, True, True, 843.0, 352.0, w=46, h=104, distance_m=10.0),
+    ]
+    server = SimulatorServer(game=game).start()
+    controller = ApplicationController(
+        settings(tmp_path, game_endpoint=server.url, auto_fire_enabled=True, fire_interval_ms=100, activation_radius_px=700),
+        max_frames=1000, scenario="static",
+    )
+    try:
+        assert controller.start()
+        assert wait_until(lambda: controller.snapshot().session.shots_fired >= 2, timeout=3.0)
+        assert game.fire_shots >= 2
+        assert controller.snapshot().session.shots_fired == game.fire_shots
+    finally:
+        controller.stop()
+        server.stop()
+
+
+def test_no_fire_when_training_not_authorized(tmp_path):
+    game = SimulatedGame(width=1280, height=720)
+    game.actors = [
+        SimulatedActor(101, "yoru", "red", True, True, True, True, 323.0, 472.0, w=46, h=104, distance_m=10.0),
+    ]
+    game.set_training(True, False)
+    server = SimulatorServer(game=game).start()
+    controller = ApplicationController(
+        settings(tmp_path, game_endpoint=server.url, auto_fire_enabled=True),
+        max_frames=1000, scenario="static",
+    )
+    try:
+        assert controller.start()
+        time.sleep(0.8)
+        assert controller.snapshot().session.shots_fired == 0
+        assert game.fire_shots == 0
+    finally:
+        controller.stop()
+        server.stop()
+
+
+def test_settings_persist_between_instances(tmp_path):
+    path = tmp_path / "settings.json"
+    store = SettingsStore(path)
+    custom = settings(tmp_path, confidence_threshold=0.66, assist_enabled=True, analysis_fps=90)
+    store.save(custom)
+    loaded = SettingsStore(path).load()
+    assert loaded.confidence_threshold == 0.66
+    assert loaded.assist_enabled
+    assert loaded.analysis_fps == 90
+
+
+def test_export_stats(tmp_path):
+    controller = ApplicationController(settings(tmp_path), max_frames=20, scenario="static")
+    try:
+        assert controller.start()
+        assert wait_until(lambda: controller.frames_processed >= 5)
+    finally:
+        controller.stop()
+    target = tmp_path / "stats.json"
+    assert controller.export_stats(target) == target
+    payload = json.loads(target.read_text())
+    assert payload["session"]["frames"] >= 5

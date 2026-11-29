@@ -1,0 +1,37 @@
+{
+  "model": {
+    "path": "/workspace/project/ValoAim/models/best.onnx",
+    "backend": "onnxruntime",
+    "device": "CPU",
+    "input_size": 640,
+    "class_names": [
+      "iso",
+      "jett",
+      "neon",
+      "phoenix",
+      "raze",
+      "reyna",
+      "waylay",
+      "yoru"
+    ],
+    "family": "yolo11",
+    "providers": [
+      "CPUExecutionProvider"
+    ],
+    "load_ms": 198.6610190006104,
+    "notes": "8 classes"
+  },
+  "frames": 20,
+  "elapsed_s": 2.678093896000064,
+  "fps": 7.467998052596855,
+  "inference_ms": {
+    "mean": 127.4757327998941,
+    "p50": 122.17563999956838,
+    "p95": 142.16667499968028,
+    "p99": 182.3038862000248,
+    "min": 120.6696399995053,
+    "max": 192.33818900011102
+  },
+  "detections_total": 19,
+  "detections_per_frame": 0.95
+}

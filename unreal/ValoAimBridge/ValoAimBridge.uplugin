@@ -1,0 +1,20 @@
+{
+  "FileVersion": 3,
+  "EngineVersion": "5.3",
+  "Version": 2,
+  "VersionName": "2.0.0",
+  "FriendlyName": "ValoAim Bridge",
+  "Description": "Native training-range target, aim-assist and fire bridge for ValoAim (valoaim.game.v2).",
+  "Category": "Gameplay",
+  "CreatedBy": "ValoAim",
+  "CanContainContent": false,
+  "IsBetaVersion": true,
+  "Installed": false,
+  "Modules": [
+    {
+      "Name": "ValoAimBridge",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}

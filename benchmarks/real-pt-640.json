@@ -1,0 +1,37 @@
+{
+  "model": {
+    "path": "/workspace/project/ValoAim/models/best.pt",
+    "backend": "ultralytics_pt",
+    "device": "CPU",
+    "input_size": 640,
+    "class_names": [
+      "iso",
+      "jett",
+      "neon",
+      "phoenix",
+      "raze",
+      "reyna",
+      "waylay",
+      "yoru"
+    ],
+    "family": "yolo11",
+    "providers": [
+      "torch:cpu"
+    ],
+    "load_ms": 85.81283000057738,
+    "notes": "8 classes; PyTorch checkpoint"
+  },
+  "frames": 10,
+  "elapsed_s": 2.2782515279996005,
+  "fps": 4.389330974697256,
+  "inference_ms": {
+    "mean": 209.24184980003702,
+    "p50": 110.08074450001004,
+    "p95": 657.2807147503671,
+    "p99": 1011.4622021503147,
+    "min": 108.0314589999034,
+    "max": 1100.0075740003012
+  },
+  "detections_total": 9,
+  "detections_per_frame": 0.9
+}

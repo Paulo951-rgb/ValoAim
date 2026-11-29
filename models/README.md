@@ -1,26 +1,49 @@
-# Local ONNX models
+# Local detection models
 
-AimLab does not download models at runtime. Put `.onnx` files here to make them
-appear in the Detection page's **Models folder** picker.
+ValoAim does not download models at runtime. The repository does not redistribute
+any weights. Put the model here, or set `VALOAIM_MODELS_DIR`.
 
-For reproducible tests and a working default, download the optional YOLO11 models:
+## Supported model
 
-```bash
-python scripts/fetch_test_assets.py --out models
+- `best.pt` — YOLO11s trained by `aleyaneez/Valorant-Characters-Detection`.
+- `best.onnx` — exported from `best.pt`, recommended for runtime.
+- SHA-256 of `best.pt`:
+  `8bd1c0afcba721f5d190aef9849cc0db8c7561963f179e2a8cf21d2ed9b472fe`
+
+Classes (exact order in the checkpoint):
+
+```
+iso, jett, neon, phoenix, raze, reyna, waylay, yoru
 ```
 
-Expected files:
+This is **not** a model for all agents. Any other character must be treated as
+`unknown`.
 
-- `models/yolo11n.onnx` — COCO-80 object detection (11 MB)
-- `models/yolo11n-pose.onnx` — COCO-17 pose keypoints (12 MB)
+## Export once
 
-Check the Ultralytics licence before redistributing a model. The downloaded files
-are intentionally ignored by git; the packaged executable can bundle whatever is
-present in this directory at build time.
+```bash
+python -m valoaim export-model models/best.pt --output models/best.onnx --input-size 640
+```
 
-Class names are resolved in this order:
+The export runs in a temporary directory, so it never overwrites a separate
+`best.onnx` beside the checkpoint.
 
-1. explicit `detection.class_names` in the config;
-2. `models/<name>.names`, `.txt` or `.json`;
-3. ONNX metadata `names` / `class_names`;
-4. COCO-80 for a 84-channel YOLO output; VOC-20 for a 125-channel YOLOv2 output.
+## Discovery order
+
+1. explicit `model_path` in settings;
+2. `$VALOAIM_MODELS_DIR`;
+3. `./models/`;
+4. the package `models/` directory.
+
+`.onnx` is preferred, then `.pt`. Class names come from ONNX metadata or the
+Ultralytics checkpoint; if neither is available, the eight Valorant classes are
+used.
+
+## Licence
+
+The external repository declares no license; the checkpoint derives from
+Ultralytics YOLO11s (AGPL-3.0); the dataset declares CC BY 4.0. Do not
+redistribute the weights or dataset without checking the terms. See
+`THIRD_PARTY_NOTICES.md`.
+
+`models/*.onnx` and `models/*.pt` are ignored by Git.

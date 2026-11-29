@@ -11,6 +11,7 @@ dist/
 .agent_tmp/
 config/*.backup-*
 models/*.onnx
+models/*.pt
 artifacts/
 *.spec.bak
 models/*.jpg
