@@ -49,8 +49,8 @@ return non-person boxes or negative coordinates.
 **Fix.** `class_ids` config (empty = all), per-class NMS, `clip_boxes` before scaling.
 Tests: `test_yolo_decode_class_filter`,
 `test_nms_per_class_keeps_same_box_of_other_class`, `test_clip_boxes_to_frame`,
-`test_yolo_rejects_out_of_range_class_id`. Inference remains unvalidated (no
-model/runtime).
+`test_yolo_rejects_out_of_range_class_id`. CPU inference is exercised with a
+generated ONNX fixture (`test_models.py`); real-model accuracy remains unvalidated.
 
 ### 4. Tracker lost fast targets and was frame-rate dependent (high)
 
@@ -156,7 +156,8 @@ silently replaced the first backup.
    they separate. Splitting merged blobs would need a width prior or a real detector.
 2. **Occlusion from frame 0:** shape completion needs prior full-box observations.
 3. **Fast motion:** above the measured limits (table in §5), ids fragment.
-4. **YOLO inference:** post-processing is tested; no model/runtime is available here.
+4. **YOLO inference:** post-processing and fixture inference are tested; no real
+   model is shipped, so accuracy remains unvalidated.
 5. **Windows capture/input:** adapters raise `NotValidatedOnTargetError`; no claim.
 6. **GUI:** built and tested offscreen; visual/DPI validation on Windows remains open.
 
