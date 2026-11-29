@@ -49,16 +49,16 @@ shared CPU). All values below are measured, not estimated.
 
 | Scenario | Frames | Measured FPS | Det match | Activation | Ids | P50 ms |
 |---|---|---|---|---|---|---|
-| static | 300 | 147.9 | 1.000 | 0.99 | 1 | 2.41 |
-| moving | 400 | 148.4 | 1.000 | 1.00 | 1 | 2.40 |
-| multi | 400 | 145.6 | 1.000 | 1.00 | 3 | 2.67 |
-| direction_change | 400 | 146.7 | 1.000 | 1.00 | 1 | 2.42 |
-| partial_occlusion | 300 | 148.1 | 1.000 | 0.99 | 1 | 2.42 |
-| close_targets | 300 | 143.7 | 1.000 | 0.99 | 2 | 2.56 |
-| disappear | 200 | 150.0 | 1.000 | 0.29 | 1 | 2.22 |
-| reappear | 200 | 150.8 | 1.000 | 0.84 | 1 | 2.41 |
+| static | 300 | 149.5 | 1.000 | 0.99 | 1 | 2.40 |
+| moving | 400 | 147.4 | 1.000 | 1.00 | 1 | 2.40 |
+| multi | 400 | 145.3 | 1.000 | 1.00 | 3 | 2.67 |
+| direction_change | 400 | 146.2 | 1.000 | 1.00 | 1 | 2.41 |
+| partial_occlusion | 300 | 148.0 | 1.000 | 0.99 | 1 | 2.41 |
+| close_targets | 300 | 144.3 | 1.000 | 0.99 | 2 | 2.55 |
+| disappear | 200 | 149.7 | 1.000 | 0.29 | 1 | 2.23 |
+| reappear | 200 | 150.0 | 1.000 | 0.84 | 1 | 2.39 |
 | resolution_change | 300 | 120.7 | 1.000 | 0.99 | 1 | 2.40 |
-| long_session | 2000 | 144.9 | 0.973 | 1.00 | 2 | 2.58 |
+| long_session | 2000 | 145.2 | 0.973 | 1.00 | 2 | 2.55 |
 
 Long-session match is 0.973 (3890/4000): the colour-blob detector fuses two
 same-coloured opponents into one blob while they overlap, so the second truth box is
