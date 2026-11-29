@@ -85,8 +85,8 @@ class AimEngine:
         head_y: float,
         frame_width: int,
         frame_height: int | None = None,
-        t_capture: float = 0.0,
-        dt: float = 0.0,
+        t_capture: float,
+        dt: float,
         stale: bool = False,
     ) -> AimResult:
         dx, dy, dist = compute_error(crosshair_x, crosshair_y, head_x, head_y)
