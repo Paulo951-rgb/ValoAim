@@ -43,6 +43,7 @@ def logs_dir() -> Path:
 def bundled_config_path() -> Path | None:
     candidates = [
         os.environ.get("AIMLAB_BUNDLED_CONFIG", ""),
+        str(Path(sys.executable).resolve().parent / "config" / "default.yaml"),
         str(Path(getattr(sys, "_MEIPASS", "")) / "config" / "default.yaml") if getattr(sys, "_MEIPASS", None) else "",
         str(Path(__file__).resolve().parents[2] / "config" / "default.yaml"),
         str(Path.cwd() / "config" / "default.yaml"),

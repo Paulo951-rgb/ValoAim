@@ -9,7 +9,7 @@ inference, or the real game until re-measured on target.
 ## Delivered
 
 - `src/aimlab/` — 15 subpackages, typed contracts, pipeline, async runner, CLI.
-- `tests/` — 184 tests (unit + synthetic + replay + GUI/offscreen).
+- `tests/` — 186 tests (unit + synthetic + replay + GUI/offscreen).
 - `config/default.yaml` — generated, documented, hash-stable.
 - `docs/01..10` — audit, proposed architecture, blocking questions, detailed
   architecture, interface contracts, detection comparison, controller comparison,
@@ -23,7 +23,7 @@ inference, or the real game until re-measured on target.
 
 ### Automated tests
 ```
-184 passed
+186 passed
 ```
 Covers contracts, config backup/hash, controllers, aim engine, analysis, Kalman
 (including resolution rescale), ByteTrack (fast motion, time-based loss, occlusion

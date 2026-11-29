@@ -163,7 +163,7 @@ and are displayed as such.
 
 ## 6. Delivery update (2026-11-29)
 
-- Full suite: **184 passed** (175 headless + 9 GUI/offscreen).
+- Full suite: **186 passed** (177 headless + 9 GUI/offscreen).
 - Validation: **27/27**; benchmarks: 10 scenarios, measured on this CPU.
 - GUI: 8 pages, live worker, config editor with backup, simulation, logs,
   diagnostics, benchmark export (JSON/CSV/HTML).

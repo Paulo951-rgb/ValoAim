@@ -82,7 +82,7 @@ counters and recent errors. It does not include image content. See
 
 ## Validation performed here
 
-- 184 tests pass in the Linux container (including 9 GUI tests).
+- 186 tests pass in the Linux container (including 9 GUI tests).
 - GUI tests instantiate the full window, run a 30-frame synthetic pipeline, read the
   Dashboard cards, exercise Settings save/backup, run controller simulation,
   execute `BenchmarkWorker` directly, verify log delivery and verify onboarding

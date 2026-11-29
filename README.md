@@ -94,7 +94,7 @@ On Linux headless use `QT_QPA_PLATFORM=offscreen`; the Qt runtime also needs `li
 
 ## Measured results (this environment, CPU only, 1280×720 synthetic)
 
-- **Tests:** 184 passed (175 headless + 9 GUI/offscreen).
+- **Tests:** 186 passed (177 headless + 9 GUI/offscreen).
 - **Validation:** 27/27 checks passed (`docs/validation-report.md`).
 - **Benchmark:** 123–152 measured FPS end-to-end (capture→detect→track→math),
   detection match rate 1.000 on 9/10 scenarios and 0.973 over the 2000-frame
