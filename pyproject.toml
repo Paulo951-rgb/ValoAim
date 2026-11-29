@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aimlab"
+version = "0.1.0"
+description = "Computer-vision aim-assist research harness for a developer-sanctioned test shooter"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "opencv-python-headless>=4.10",
+    "pydantic>=2.6",
+    "PyYAML>=6.0",
+    "psutil>=5.9",
+    "scipy>=1.11",
+    "pillow>=10.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+onnx = ["onnxruntime>=1.17"]
+
+[project.scripts]
+aimlab = "aimlab.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
