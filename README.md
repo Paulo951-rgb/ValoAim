@@ -98,7 +98,7 @@ On Linux headless use `QT_QPA_PLATFORM=offscreen`; the Qt runtime also needs `li
 - **Validation:** 27/27 checks passed (`docs/validation-report.md`).
 - **Benchmark:** 114–151 measured FPS end-to-end (capture→detect→track→math),
   detection match rate 1.000 on 9/10 scenarios and 0.973 over the 2000-frame
-  long session; P50 total latency ≈ 2.4–2.7 ms (one representative run; see
+  long session; P50 total latency ≈ 2.2–2.7 ms (one representative run; see
   `benchmarks/`).
 - **Tracking:** the 2000-frame two-bot session yields 2 ids (was 4); the
   1280×720 → 960×540 → 1600×900 scenario yields 1 id (was 3).
