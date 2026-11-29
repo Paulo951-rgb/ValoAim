@@ -46,12 +46,16 @@ bypass. Aim and fire exist only inside the game's own actor/weapon code.
    calls `TryValoAimFire` directly after validating the target.
 7. Configure `UValoAimBridgeSubsystem` (GameInstance subsystem):
    - `Port` (default 7777), `Token` (required), `bAutoStart`.
-   - The server binds the local HTTP router; it is not exposed remotely.
+   - Configure the engine HTTP server to bind loopback only, for example in
+     `DefaultEngine.ini` set the `HttpServer` listeners to `127.0.0.1:<Port>`.
+     `FHttpServerModule` owns the bind address; the plugin cannot override it.
+   - Do not expose the port through a firewall or port forward.
 8. Set the same token in ValoAim's advanced settings.
 
 ## Security properties
 
-- loopback only (Unreal HTTP router on the configured port);
+- the Python client refuses non-loopback endpoints unless explicitly allowed;
+- the Unreal server must be configured to bind `127.0.0.1` (engine setting);
 - bearer token required; empty token refuses to start;
 - session id issued by `/hello`, required on every other route;
 - aim/fire refused unless training is active **and** authorized;

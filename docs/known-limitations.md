@@ -9,6 +9,10 @@ environnement réel n'est pas déclarée opérationnelle.
   `unreal/ValoAimBridge` et implémente le contrat, mais il doit être compilé,
   branché sur votre `IValoAimTargetProvider` / `IValoAimWeaponUser`, puis validé
   dans votre jeu. Le simulateur Python ne prouve que le protocole.
+- Le plugin ne peut pas forcer l'adresse d'écoute du module HTTP Unreal :
+  configurez `HttpServer.Listeners` sur `127.0.0.1:<port>` dans le projet, sinon
+  le serveur peut écouter plus largement. Le client Python refuse par défaut un
+  endpoint non local.
 - Aucun test contre un vrai jeu, un vrai camp d'entraînement ou de vrais bots.
 - Aucun backend de capture Windows validé ici (WGC/DXGI non exécutés).
 - Capture d'une zone (crop) : le merge des acteurs natifs est désactivé car

@@ -1,6 +1,9 @@
 #include "ValoAimBridgeSubsystem.h"
 
 #include "Async/Async.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+#include "Templates/Function.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -126,8 +129,10 @@ void UValoAimBridgeSubsystem::StartBridge()
         FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleFire));
     Router->BindRoute(FHttpPath(TEXT("/valoaim/v2/health")), EHttpServerRequestVerbs::VERB_GET,
         FHttpRequestHandler::CreateUObject(this, &UValoAimBridgeSubsystem::HandleHealth));
+    // FHttpServerModule binds using the project's HttpServer.Listeners config.
+    // Set it to 127.0.0.1:<Port>; this module cannot override the bind address.
     Module.StartAllListeners();
-    UE_LOG(LogTemp, Log, TEXT("ValoAim bridge listening on 127.0.0.1:%d"), Port);
+    UE_LOG(LogTemp, Log, TEXT("ValoAim bridge requested on 127.0.0.1:%d (verify HttpServer.Listeners)"), Port);
 }
 
 void UValoAimBridgeSubsystem::StopBridge()
