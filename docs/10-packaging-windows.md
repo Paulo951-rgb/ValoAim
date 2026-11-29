@@ -44,7 +44,7 @@ the optional capture modules and the `config/default.yaml` data file.
 ## What was and was not verified
 
 The PyInstaller spec was exercised in this Linux container (PyInstaller 6.22.3,
-Python 3.13): it produced `dist/AimLab/AimLab`, bundled
+Python 3.13, 221 tests passing): it produced `dist/AimLab/AimLab`, bundled
 `_internal/config/default.yaml`, and `AimLab --help` ran successfully. That validates
 the spec mechanics and the data-file path, not Windows behaviour.
 

@@ -83,6 +83,18 @@ for the second half by design.
 | interpolation | 580 ms | 0.00 px | 0.000 px |
 | curve (ease-out) | 290 ms | 0.00 px | 0.000 px |
 
+### Local transport end-to-end (not the game)
+`python -m aimlab.cli e2e --frames 60` ran the real pipeline with
+`control.backend=http_json` against `harness/aim_server.py`:
+
+```
+frames=60, commands=58, applied=58, moved=true
+```
+
+This proves the command serialisation, HTTP transport, acknowledgement handling and
+crosshair movement in a developer-controlled harness. It does **not** prove anything
+about the test game's input API; `control/game_api.py` remains unimplemented.
+
 ### Quality audit — real defects fixed
 
 Full evidence is in `docs/quality-audit.md`. Summary:
