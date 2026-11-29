@@ -47,22 +47,22 @@ window/live worker/config/simulation/logs/benchmark GUI paths.
 | pipeline | static activation / moving / multi / disappear / reappear / resolution change (1 id) / 2000-frame session (≤2 ids) / no-hold gating / stale rejection | all pass |
 
 ### Benchmark (synthetic, CPU, 1280×720)
-Clean artifact: `benchmarks/bench-20261129-130201-549-933eedc6.json` (one
-representative run at commit `933eedc`; FPS varies run-to-run on a shared CPU). All
+Clean artifact: `benchmarks/bench-20261129-130536-083-2ea4d827.json` (one
+representative run at commit `2ea4d82`; FPS varies run-to-run on a shared CPU). All
 values below are measured, not estimated.
 
 | Scenario | Frames | Measured FPS | Det match | Activation | Ids | Continuity | P50 ms |
 |---|---|---|---|---|---|---|---|
-| static | 300 | 144.3 | 1.000 | 0.99 | 1 | 0.993 | 2.40 |
-| moving | 400 | 147.8 | 1.000 | 0.99 | 1 | 0.995 | 2.40 |
-| multi | 400 | 142.6 | 1.000 | 0.99 | 3 | 0.995 | 2.68 |
-| direction_change | 400 | 148.1 | 1.000 | 0.99 | 1 | 0.995 | 2.40 |
-| partial_occlusion | 300 | 144.6 | 1.000 | 0.99 | 1 | 0.993 | 2.42 |
-| close_targets | 300 | 145.2 | 1.000 | 0.99 | 2 | 0.993 | 2.57 |
-| disappear | 200 | 152.3 | 1.000 | 0.29 | 1 | 0.967 | 2.22 |
-| reappear | 200 | 143.5 | 1.000 | 0.84 | 1 | 0.988 | 2.43 |
-| resolution_change | 300 | 122.9 | 1.000 | 0.99 | 1 | 0.993 | 2.41 |
-| long_session | 2000 | 144.8 | 0.973 | 1.00 | 2 | 0.972 | 2.54 |
+| static | 300 | 145.5 | 1.000 | 0.99 | 1 | 0.993 | 2.43 |
+| moving | 400 | 146.7 | 1.000 | 0.99 | 1 | 0.995 | 2.45 |
+| multi | 400 | 138.6 | 1.000 | 0.99 | 3 | 0.995 | 2.73 |
+| direction_change | 400 | 143.9 | 1.000 | 0.99 | 1 | 0.995 | 2.43 |
+| partial_occlusion | 300 | 148.4 | 1.000 | 0.99 | 1 | 0.993 | 2.42 |
+| close_targets | 300 | 144.6 | 1.000 | 0.99 | 2 | 0.993 | 2.58 |
+| disappear | 200 | 151.4 | 1.000 | 0.29 | 1 | 0.967 | 2.23 |
+| reappear | 200 | 148.5 | 1.000 | 0.84 | 1 | 0.988 | 2.44 |
+| resolution_change | 300 | 113.7 | 1.000 | 0.99 | 1 | 0.993 | 2.48 |
+| long_session | 2000 | 142.7 | 0.973 | 1.00 | 2 | 0.972 | 2.61 |
 
 Long-session match is 0.973 (3890/4000): the colour-blob detector fuses two
 same-coloured opponents into one blob while they overlap, so the second truth box is
