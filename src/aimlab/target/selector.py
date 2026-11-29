@@ -31,6 +31,9 @@ class TargetParams:
     w_distance: float = 1.0
     w_confidence: float = 0.5
     w_stability: float = 0.3
+    w_visibility: float = 0.3
+    max_misses: int = 8
+    min_head_conf: float = 0.3
     switch_margin: float = 0.15
 
 
@@ -55,10 +58,12 @@ class TargetSelector:
 
     def _score(self, track: Track, dist: float) -> float:
         stability = min(track.hits / _STABILITY_HITS, 1.0)
+        visibility = 1.0 - min(track.misses / max(1, self.p.max_misses), 1.0)
         return (
             self.p.w_distance * (1.0 - min(dist / self.p.max_dist_px, 1.0))
             + self.p.w_confidence * track.head_conf
             + self.p.w_stability * stability
+            + self.p.w_visibility * visibility
         )
 
     def select(self, tracks: list[Track], crosshair_x: float, crosshair_y: float, t_capture: float) -> TargetState:
@@ -66,6 +71,8 @@ class TargetSelector:
         candidates: list[_Candidate] = []
         for tr in tracks:
             if tr.state != TrackState.CONFIRMED or not tr.has_head:
+                continue
+            if tr.head_conf < self.p.min_head_conf or tr.misses > self.p.max_misses:
                 continue
             assert tr.head_x is not None and tr.head_y is not None
             d = math.hypot(tr.head_x - crosshair_x, tr.head_y - crosshair_y)

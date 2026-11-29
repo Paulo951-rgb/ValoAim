@@ -1,0 +1,69 @@
+"""Performance page: measured latency, rates and resource usage."""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import QGridLayout, QWidget
+
+from aimlab.gui.controller import AimLabController
+from aimlab.gui.pages.base import Page
+from aimlab.gui.widgets import Card
+
+
+class PerformancePage(Page):
+    def __init__(self, controller: AimLabController, parent: QWidget | None = None) -> None:
+        super().__init__(
+            "Performance",
+            "Measurements from the live MetricsSnapshot. Percentiles are computed from real samples in the configured window; GPU/VRAM show n/a when no telemetry source is available.",
+            controller,
+            parent,
+        )
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        specs = [
+            ("capture_fps", "Capture FPS"), ("detect_fps", "Detection FPS"),
+            ("p50", "Total P50"), ("p95", "Total P95"), ("p99", "Total P99"),
+            ("mean", "Total mean"), ("min", "Total min"), ("max", "Total max"),
+            ("capture", "Capture latency P50"), ("detect", "Detection latency P50"),
+            ("math", "Math latency P50"), ("stale", "Dropped stale"),
+            ("queue", "Dropped queue"), ("errors", "Errors"),
+            ("cpu", "CPU"), ("ram", "RAM"), ("gpu", "GPU"), ("vram", "VRAM"),
+        ]
+        self.cards: dict[str, Card] = {}
+        for i, (key, title) in enumerate(specs):
+            card = Card(title, "—")
+            self.cards[key] = card
+            grid.addWidget(card, i // 6, i % 6)
+        for col in range(6):
+            grid.setColumnStretch(col, 1)
+        self.body.addLayout(grid)
+        self.body.addStretch(1)
+        controller.stats.connect(self._on_stats)
+
+    def _on_stats(self, snap, _result) -> None:
+        self.cards["capture_fps"].set_value(f"{snap.capture_fps:.1f}")
+        self.cards["detect_fps"].set_value(f"{snap.detect_fps:.1f}")
+        for key, stats in (
+            ("total", snap.latency_total_ms),
+            ("capture", snap.latency_capture_ms),
+            ("detect", snap.latency_detect_ms),
+            ("math", snap.latency_math_ms),
+        ):
+            if stats is None:
+                for suffix in ("p50", "p95", "p99", "mean", "min", "max"):
+                    self.cards[suffix if key == "total" else key].set_value("—")
+                continue
+            if key == "total":
+                for suffix in ("p50", "p95", "p99", "mean", "min", "max"):
+                    self.cards[suffix].set_value(f"{getattr(stats, suffix):.2f} ms")
+            else:
+                self.cards[key].set_value(f"{stats.p50:.2f} ms")
+        self.cards["stale"].set_value(str(snap.dropped_stale))
+        self.cards["queue"].set_value(str(snap.dropped_queue))
+        self.cards["errors"].set_value(str(snap.errors))
+        res = snap.resources
+        self.cards["cpu"].set_value(f"{res.cpu_percent:.1f}%")
+        self.cards["ram"].set_value(f"{res.ram_mb:.0f} MB")
+        self.cards["gpu"].set_value("n/a" if res.gpu_percent is None else f"{res.gpu_percent:.1f}%",
+                                    "no telemetry" if res.gpu_percent is None else "")
+        self.cards["vram"].set_value("n/a" if res.vram_mb is None else f"{res.vram_mb:.0f} MB",
+                                     "no telemetry" if res.vram_mb is None else "")

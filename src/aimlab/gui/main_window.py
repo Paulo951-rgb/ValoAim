@@ -29,7 +29,10 @@ from aimlab.gui.pages import (
     DashboardPage,
     DetectionPage,
     LogsPage,
+    PerformancePage,
     SimulationPage,
+    StatisticsPage,
+    TargetPage,
     TrackingPage,
 )
 from aimlab.gui.pages.base import Page
@@ -70,7 +73,10 @@ class MainWindow(QMainWindow):
             CapturePage(controller),
             DetectionPage(controller),
             TrackingPage(controller),
+            TargetPage(controller),
             SimulationPage(controller),
+            PerformancePage(controller),
+            StatisticsPage(controller),
             ConfigPage(controller),
             LogsPage(controller),
             BenchmarkPage(controller),
@@ -78,8 +84,8 @@ class MainWindow(QMainWindow):
         self.nav_buttons: list[QPushButton] = []
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
-        names = ["Dashboard", "Capture", "Detection", "Tracking", "Aim Controller",
-                 "Settings", "Logs", "Benchmark"]
+        names = ["Dashboard", "Capture", "Detection", "Tracking", "Target Selection",
+                 "Aim Controller", "Performance", "Statistics", "Settings", "Logs", "Benchmark"]
         for i, (name, page) in enumerate(zip(names, self.pages)):
             button = QPushButton(name)
             button.setObjectName("navButton")
@@ -90,7 +96,7 @@ class MainWindow(QMainWindow):
             self.nav_buttons.append(button)
             side_layout.addWidget(button)
         side_layout.addStretch(1)
-        hint = QLabel("F1: about\nCtrl+1..8: pages")
+        hint = QLabel("F1: about\nCtrl+1..0: pages")
         hint.setObjectName("muted")
         side_layout.addWidget(hint)
         root.addWidget(sidebar)
@@ -129,7 +135,7 @@ class MainWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("&File")
         save = QAction("&Save configuration", self)
         save.setShortcut(QKeySequence.StandardKey.Save)
-        save.triggered.connect(self.pages[5]._save)  # type: ignore[attr-defined]
+        save.triggered.connect(self.pages[8]._save)  # type: ignore[attr-defined]
         file_menu.addAction(save)
         open_folder = QAction("Open &user config folder", self)
         open_folder.triggered.connect(self._open_config_folder)
@@ -146,8 +152,9 @@ class MainWindow(QMainWindow):
         help_menu.addAction(about)
 
     def _install_shortcuts(self) -> None:
-        for i in range(8):
-            shortcut = QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self)
+        for i in range(10):
+            key = f"Ctrl+{(i + 1) % 10}"
+            shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(lambda idx=i: self._select(idx))
 
     def _select(self, index: int) -> None:
@@ -189,5 +196,5 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
         self.controller.stop()
-        self.pages[6].detach()  # type: ignore[attr-defined]
+        self.pages[9].detach()  # type: ignore[attr-defined]
         event.accept()

@@ -95,3 +95,14 @@ def test_explicit_vertical_fov_overrides_aspect_ratio():
                    frame_width=1280, frame_height=720, t_capture=0.0, dt=0.01)
     assert r.counts is not None
     assert r.counts[1] == pytest.approx(100.0 * (70.0 / 720.0) * 30.0)
+
+
+def test_prediction_leads_moving_head():
+    ctrl = PController(ControllerParams(kp=0.5, deadzone_px=0.0, max_step_px=1e9, max_speed_px_s=1e12))
+    eng = AimEngine(AimParams(fov_h_deg=90.0, counts_per_degree=10.0, prediction_ms=100.0), ctrl)
+    r = eng.update(
+        crosshair_x=100, crosshair_y=100, head_x=100, head_y=100,
+        frame_width=900, t_capture=1.0, dt=0.01, head_vx=1000.0, head_vy=0.0,
+    )
+    assert r.correction.dx == pytest.approx(100.0)
+    assert r.step_px[0] == pytest.approx(50.0)

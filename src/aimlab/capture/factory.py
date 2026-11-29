@@ -27,7 +27,22 @@ def make_source(
     if cfg.source == "replay":
         return ReplaySource(cfg.replay_path, loop=cfg.loop, fps=cfg.target_fps)
     if cfg.source == "wgc":
-        return WindowsGraphicsCaptureSource(cfg.window_title, cfg.target_fps)
+        return WindowsGraphicsCaptureSource(
+            cfg.window_title,
+            cfg.target_fps,
+            capture_region=cfg.capture_region,
+            timeout_ms=cfg.capture_timeout_ms,
+            monitor_index=cfg.monitor_index,
+            cursor_capture=cfg.cursor_capture,
+            draw_border=cfg.draw_border,
+        )
     if cfg.source == "dxgi":
-        return DxgiDesktopDuplicationSource(cfg.window_title, cfg.target_fps)
+        return DxgiDesktopDuplicationSource(
+            cfg.window_title,
+            cfg.target_fps,
+            capture_region=cfg.capture_region,
+            timeout_ms=cfg.capture_timeout_ms,
+            device_index=cfg.device_index,
+            output_index=cfg.output_index,
+        )
     raise ValueError(f"unknown capture source {cfg.source!r}")

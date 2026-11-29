@@ -14,14 +14,14 @@ controller-dynamics simulation and uses the same controller classes as the pipel
 GUI thread                         Worker QThread
 ----------                         --------------
 MainWindow                         RunWorker.run()
-  AimLabController  <-- signals --    build_pipeline()
-    latest_snapshot                   source.open()
-    latest_result                     source.read()
-    latest_frame                      pipeline.process_frame()
-                                      pipeline.snapshot()
+  AimLabController  <-- signals --    ThreadedRunner
+    latest_snapshot                     capture thread: source.read()
+    latest_result                       worker thread: process_frame()
+    latest_frame                        snapshot() + callbacks
 ```
 
-- `RunWorker` owns the pipeline and frame source. It emits `preview`, `stats`,
+- `RunWorker` owns the pipeline and frame source and delegates capture/processing
+  to `ThreadedRunner` (bounded latest-wins slot). It emits `preview`, `stats`,
   `info_ready`, `error` and `run_finished` through Qt signals.
 - `AimLabController` owns the config and the `QThread`, and exposes the latest
   values for pages that are opened later.
@@ -39,15 +39,19 @@ MainWindow                         RunWorker.run()
 | Capture | `SourceInfo` | backend, resolution, reported FPS, `validated_here`, `validated_on_target`; WGC/DXGI fail explicitly |
 | Detection | live snapshot + `inspect_onnx_model` | backend, threshold, inference P50, count, ONNX inputs/outputs/opset/providers |
 | Tracking | `ProcessResult.tracks` | per-track id, state, box, confidence, head confidence, hits/misses, target lock |
+| Target Selection | `ProcessResult.target` + config | policy controls (mode, zone, lock, weights, visibility, head-confidence gate), live selected target |
 | Aim Controller | `simulate_step_response` | settle time, overshoot, final error, convergence, plotted trajectory |
+| Performance | `MetricsSnapshot` | capture/detect FPS, P50/P95/P99, mean/min/max, per-stage latency, drops/errors, CPU/RAM/GPU/VRAM |
+| Statistics | `ProcessResult` stream | session frames, detections, unique tracks, target acquisitions/switches, commands, applied commands, duration, average FPS, JSON export |
 | Settings | `AppConfig` schema | every field with its Pydantic description as a tooltip; atomic save with backup |
 | Logs | `logging` records + `build_diagnostic_report` | live records, export, redacted diagnostic JSON |
 | Benchmark | `evaluate_scenario` | 10 mandatory scenarios, measured FPS/latency/match/continuity/ID metrics, JSON/CSV/HTML export |
 
-The Dashboard's hold checkbox is the documented activation input for this harness:
-it is the player's voluntary hold. The software never fires. With the default
-`counts_per_degree = 0` the correction is uncalibrated, so no mouse command is
-applied; the recording sink still records the computed correction.
+The Dashboard's hold checkbox is a manual fallback. On Windows the configured
+read-only `control.activation_key` (default `mouse_right`) is also read with
+`GetAsyncKeyState`; the software never synthesises input and never fires. With the
+default `counts_per_degree = 0` the correction is uncalibrated, so no mouse command
+is applied; the recording sink still records the computed correction.
 
 ## Running
 
@@ -82,7 +86,7 @@ counters and recent errors. It does not include image content. See
 
 ## Validation performed here
 
-- 186 tests pass in the Linux container (including 9 GUI tests).
+- 221 tests pass in the Linux container (including 9 GUI tests).
 - GUI tests instantiate the full window, run a 30-frame synthetic pipeline, read the
   Dashboard cards, exercise Settings save/backup, run controller simulation,
   execute `BenchmarkWorker` directly, verify log delivery and verify onboarding
@@ -94,8 +98,9 @@ counters and recent errors. It does not include image content. See
 
 1. Windows display rendering and DPI scaling are not validated here; validate on
    the target.
-2. WGC/DXGI capture buttons are present but starting them raises
-   `NotValidatedOnTargetError`; no fake frames are generated.
+2. WGC/DXGI capture adapters exist, but this Linux container cannot run them; on
+   Windows they still need target validation. Off target they fail explicitly and
+   never generate fake frames.
 3. GPU/VRAM cards show `n/a` when no telemetry source exists; they are never
    estimated.
 4. The benchmark page runs one scenario at a time and stops only between scenarios.

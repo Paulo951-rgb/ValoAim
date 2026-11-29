@@ -13,11 +13,13 @@ from typing import Callable
 from PySide6.QtCore import QObject, Signal, Slot
 
 from aimlab.capture.factory import make_source
+from aimlab.control.activation import Activation
 from aimlab.clock import monotonic_now
 from aimlab.config.schema import AppConfig
 from aimlab.pipeline import ProcessResult
 from aimlab.evaluation import evaluate_scenario
 from aimlab.pipeline import build_pipeline
+from aimlab.runner import ThreadedRunner
 from aimlab.sim.scenarios import build_scenario
 
 _log = logging.getLogger("aimlab.gui.worker")
@@ -40,6 +42,7 @@ class RunWorker(QObject):
         max_frames: int | None = None,
         preview_interval_s: float = 0.04,
         stats_interval_s: float = 0.10,
+        activation: Activation | None = None,
     ) -> None:
         super().__init__()
         self.cfg = cfg.model_copy(deep=True)
@@ -53,17 +56,29 @@ class RunWorker(QObject):
         self._hold = threading.Event()
         if hold:
             self._hold.set()
+        self.activation = activation
         self.pipeline = None
         self.source = None
+        self._runner: ThreadedRunner | None = None
+        self._last_result: ProcessResult | None = None
+        self._last_preview = 0.0
+        self._last_stats = 0.0
 
     def request_stop(self) -> None:
         self._stop.set()
+        if self._runner is not None:
+            self._runner.stop()
 
     def set_hold(self, hold: bool) -> None:
         if hold:
             self._hold.set()
         else:
             self._hold.clear()
+
+    def _is_held(self) -> bool:
+        if self._hold.is_set():
+            return True
+        return bool(self.activation and self.activation.available and self.activation.pressed())
 
     def _build_source(self):
         cfg = self.cfg.capture.model_copy(deep=True)
@@ -78,54 +93,41 @@ class RunWorker(QObject):
     @Slot()
     def run(self) -> None:
         processed = 0
-        last_result: ProcessResult | None = None
-        last_preview = 0.0
-        last_stats = 0.0
         try:
             self.pipeline = build_pipeline(
                 self.cfg,
-                player_hold_fn=self._hold.is_set,
+                player_hold_fn=self._is_held,
                 enabled_fn=lambda: True,
             )
-            self.pipeline.open()
             self.source = self._build_source()
-            self.source.open()
-            self.info_ready.emit(self.source.info)
-            _log.info("run started: source=%s scenario=%s", self.source_name, self.scenario_name)
-            while not self._stop.is_set():
-                if self.max_frames is not None and processed >= self.max_frames:
-                    break
-                frame = self.source.read()
-                if frame is None:
-                    break
-                result = self.pipeline.process_frame(frame)
-                last_result = result
-                processed += 1
-                now = monotonic_now()
-                if now - last_preview >= self.preview_interval_s:
-                    self.preview.emit(frame, result)
-                    last_preview = now
-                if now - last_stats >= self.stats_interval_s:
-                    self.stats.emit(self.pipeline.snapshot(), result)
-                    last_stats = now
+            self._runner = ThreadedRunner(
+                self.pipeline,
+                self.source,
+                max_frames=self.max_frames,
+                on_result=self._on_result,
+                on_info=self.info_ready.emit,
+                on_error=self.error.emit,
+            )
+            processed = self._runner.run(join_timeout=30.0)
             if self.pipeline is not None:
-                self.stats.emit(self.pipeline.snapshot(), last_result)
+                self.stats.emit(self.pipeline.snapshot(), self._last_result)
         except Exception as exc:  # noqa: BLE001 - surfaced in the GUI with context
             _log.exception("run failed")
             self.error.emit(f"{type(exc).__name__}: {exc}")
         finally:
-            try:
-                if self.source is not None:
-                    self.source.close()
-            except Exception:
-                _log.exception("source close failed")
-            try:
-                if self.pipeline is not None:
-                    self.pipeline.close()
-            except Exception:
-                _log.exception("pipeline close failed")
             _log.info("run finished: %d frames", processed)
             self.run_finished.emit(processed)
+
+    def _on_result(self, frame, result: ProcessResult) -> None:
+        self._last_result = result
+        now = monotonic_now()
+        if now - self._last_preview >= self.preview_interval_s:
+            self.preview.emit(frame, result)
+            self._last_preview = now
+        if now - self._last_stats >= self.stats_interval_s:
+            if self.pipeline is not None:
+                self.stats.emit(self.pipeline.snapshot(), result)
+            self._last_stats = now
 
 
 class BenchmarkWorker(QObject):

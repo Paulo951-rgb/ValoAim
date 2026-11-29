@@ -91,8 +91,9 @@ and are displayed as such.
   presented without a run.
 
 ### Phase C — desktop GUI
-- `aimlab/gui` package: application, main window, 8 pages (Dashboard, Capture,
-  Detection, Tracking, Simulation, Configuration, Logs, Benchmark).
+- `aimlab/gui` package: application, main window, 11 pages (Dashboard, Capture,
+  Detection, Tracking, Target Selection, Aim Controller, Performance, Statistics,
+  Settings, Logs, Benchmark).
 - Real start/stop pipeline worker, live preview, status/metrics from
   `MetricsSnapshot`, no fabricated values.
 - Offscreen GUI smoke tests and interaction tests.
@@ -115,7 +116,8 @@ and are displayed as such.
 
 ### Phase F — Windows capture (open)
 - Keep synthetic/replay as validated.
-- WGC/DXGI remain explicit `NotValidatedOnTargetError` stubs. Do not add a library
+- WGC/DXGI are adapters around optional libraries; they remain unvalidated on target.
+  Do not add an unverified input library
   adapter until it can be run and measured on the Windows 11 target.
 - Validation performed: the GUI surfaces the error; no fake frames are produced.
 
@@ -154,7 +156,7 @@ and are displayed as such.
 | Tracking metrics | Truth-based metrics computed and present in benchmark JSON |
 | GUI dashboard | Starts offscreen, updates from real `MetricsSnapshot` |
 | GUI demo | Start/stop a synthetic run; frames processed > 0; no thread left alive |
-| GUI pages | All 8 pages instantiate; every primary button has a connected action |
+| GUI pages | All 11 pages instantiate; every primary button has a connected action |
 | Simulation | Controller step response computed by real math module and plotted |
 | Logs | Real logger records appear in table; export writes a file |
 | Benchmark | Runs selected scenarios off the GUI thread; JSON/CSV/HTML exports |
@@ -163,9 +165,9 @@ and are displayed as such.
 
 ## 6. Delivery update (2026-11-29)
 
-- Full suite: **186 passed** (177 headless + 9 GUI/offscreen).
-- Validation: **27/27**; benchmarks: 10 scenarios, measured on this CPU.
-- GUI: 8 pages, live worker, config editor with backup, simulation, logs,
+- Full suite: **221 passed** (headless + 9 GUI/offscreen).
+- Validation: **32/32**; benchmarks: 10 scenarios, measured on this CPU.
+- GUI: 11 pages, threaded live worker, config editor with backup, simulation, logs,
   diagnostics, benchmark export (JSON/CSV/HTML).
 - Packaging: PyInstaller spec built and `AimLab --help` smoke-tested on Linux;
   Windows `.exe` and MSI are prepared but not built here.

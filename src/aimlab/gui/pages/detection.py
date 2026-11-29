@@ -40,6 +40,7 @@ class DetectionPage(Page):
         self.backend_combo = QComboBox()
         self.backend_combo.addItem("Colour blob (synthetic scene)", "color_blob")
         self.backend_combo.addItem("YOLO ONNX (user-supplied model)", "yolo_onnx")
+        self.backend_combo.addItem("YOLO pose ONNX (keypoints)", "yolo_pose_onnx")
         self.backend_combo.setCurrentIndex(max(0, self.backend_combo.findData(cfg.backend)))
         form.addRow("Backend", self.backend_combo)
         self.model_edit = PathEdit("file", "ONNX model (*.onnx);;All files (*)")
@@ -115,7 +116,7 @@ class DetectionPage(Page):
         self.controller = controller
 
     def _update_enabled(self) -> None:
-        yolo = self.backend_combo.currentData() == "yolo_onnx"
+        yolo = self.backend_combo.currentData() in ("yolo_onnx", "yolo_pose_onnx")
         self.model_edit.setEnabled(yolo)
         self.inspect_button.setEnabled(yolo)
         self.input_spin.setEnabled(yolo)
@@ -157,7 +158,7 @@ class DetectionPage(Page):
             cfg.detection.blob_min_area = int(self.min_area_spin.value())
             cfg.detection.blob_hsv_low = _ints(self.hsv_low_edit.text())
             cfg.detection.blob_hsv_high = _ints(self.hsv_high_edit.text())
-            if cfg.detection.backend == "yolo_onnx":
+            if cfg.detection.backend in ("yolo_onnx", "yolo_pose_onnx"):
                 if not cfg.detection.model_path:
                     raise ValueError("YOLO backend needs a model path")
                 info = inspect_onnx_model(cfg.detection.model_path)

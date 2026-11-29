@@ -132,3 +132,19 @@ def test_bounded_slot_drops_frames_under_load():
     assert processed < 120
     assert runner.slot.dropped > 0
     assert pipe.metrics.dropped_queue == runner.slot.dropped
+
+
+def test_callbacks_receive_info_result_and_no_error():
+    sc = build_scenario("static")
+    source = SyntheticSource(sc.scene, fps=120, max_frames=5, on_frame=sc.on_frame)
+    infos, results, errors = [], [], []
+    runner = ThreadedRunner(
+        build_pipeline(_cfg()), source, max_frames=5,
+        on_info=infos.append, on_result=lambda f, r: results.append(r),
+        on_error=errors.append,
+    )
+    processed = runner.run(join_timeout=10.0)
+    assert processed == 5
+    assert len(infos) == 1
+    assert len(results) == 5
+    assert errors == []

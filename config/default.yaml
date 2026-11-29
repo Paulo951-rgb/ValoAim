@@ -6,18 +6,45 @@ capture:
   target_fps: 120.0
   replay_path: ''
   loop: true
-  stale_ms: 120.0
+  stale_ms: 30.0
   window_title: ''
+  capture_region: []
+  capture_timeout_ms: 1000.0
+  monitor_index: 0
+  device_index: 0
+  output_index: 0
+  cursor_capture: false
+  draw_border: false
 detection:
   backend: color_blob
+  task: detect
   conf_threshold: 0.35
   nms_iou: 0.5
   model_path: ''
   input_size: 640
+  provider: ''
   class_names:
   - person
   class_ids:
   - 0
+  keypoint_names:
+  - nose
+  - left_eye
+  - right_eye
+  - left_ear
+  - right_ear
+  - left_shoulder
+  - right_shoulder
+  - left_elbow
+  - right_elbow
+  - left_wrist
+  - right_wrist
+  - left_hip
+  - right_hip
+  - left_knee
+  - right_knee
+  - left_ankle
+  - right_ankle
   blob_hsv_low:
   - 0
   - 120
@@ -37,6 +64,9 @@ tracking:
   min_hits: 3
   kalman_std_weight_position: 0.05
   kalman_std_weight_velocity: 0.00625
+  camera_motion: false
+  cmc_max_size: 320
+  cmc_min_response: 0.1
 head:
   mode: anatomical
   anatomical_ratio: 0.14
@@ -55,6 +85,9 @@ target:
   w_distance: 1.0
   w_confidence: 0.5
   w_stability: 0.3
+  w_visibility: 0.3
+  max_misses: 8
+  min_head_conf: 0.3
   switch_margin: 0.15
 math:
   controller: pid
@@ -66,14 +99,20 @@ math:
   max_step_px: 60.0
   max_speed_px_s: 4000.0
   curve: ease_out_quad
+  time_based: true
+  reference_fps: 120.0
+  prediction_ms: 0.0
   fov_h_deg: 103.0
   fov_v_deg: null
   counts_per_degree: 0.0
 control:
   backend: recording
   endpoint: ''
+  http_timeout_ms: 250.0
+  auth_token: ''
   max_counts_per_tick: 2000.0
   require_player_hold: true
+  activation_key: mouse_right
 performance:
   analysis_fps: 120.0
   metrics_window: 600

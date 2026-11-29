@@ -25,10 +25,10 @@ def _wait_until(qapp, predicate, timeout: float = 12.0) -> bool:
 
 
 def test_window_has_all_pages(window, qapp):
-    assert len(window.pages) == 8
+    assert len(window.pages) == 11
     assert [b.text() for b in window.nav_buttons] == [
-        "Dashboard", "Capture", "Detection", "Tracking", "Aim Controller",
-        "Settings", "Logs", "Benchmark",
+        "Dashboard", "Capture", "Detection", "Tracking", "Target Selection",
+        "Aim Controller", "Performance", "Statistics", "Settings", "Logs", "Benchmark",
     ]
     window.nav_buttons[3].click()
     qapp.processEvents()
@@ -67,7 +67,7 @@ def test_windows_capture_fails_with_explicit_reason(controller, qapp):
 
 
 def test_config_page_roundtrip(window, controller, qapp, tmp_path):
-    page = window.pages[5]
+    page = window.pages[8]
     editor = next(e for e in page.editors if e.path == ("math", "kp"))
     editor.widget.setValue(0.42)
     cfg = page._collect()
@@ -80,7 +80,7 @@ def test_config_page_roundtrip(window, controller, qapp, tmp_path):
 
 
 def test_simulation_uses_real_controller_classes(window, qapp):
-    page = window.pages[4]
+    page = window.pages[5]
     page._run_selected()
     assert page.table.rowCount() == 1
     page._compare()
@@ -101,7 +101,7 @@ def test_benchmark_worker_measures_and_exports(tmp_path, qapp, window):
     assert len(finished) == 1
     assert all(r.n_frames == 8 for r in reports)
 
-    page = window.pages[7]
+    page = window.pages[10]
     page.results = {r.name: r.to_dict() for r in reports}
     json_path = tmp_path / "out.json"
     csv_path = tmp_path / "out.csv"
@@ -115,7 +115,7 @@ def test_benchmark_worker_measures_and_exports(tmp_path, qapp, window):
 
 
 def test_logs_page_receives_records(window, qapp):
-    page = window.pages[6]
+    page = window.pages[9]
     logger = logging.getLogger("aimlab.gui.test")
     logger.setLevel(logging.INFO)
     logger.info("hello from a real log record")
