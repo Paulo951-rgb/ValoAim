@@ -59,7 +59,7 @@ Ordre :
 1. `model_path` explicite ;
 2. `$VALOAIM_MODELS_DIR` ;
 3. `./models/` ;
-4. `models/` à la racine du paquet.
+4. `models/` à la racine du dépôt.
 
 Extensions : `.onnx` prioritaire, puis `.pt`. Les noms de classes sont lus dans
 les métadonnées ONNX ou le checkpoint Ultralytics ; à défaut, les 8 classes

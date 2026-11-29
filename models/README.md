@@ -33,7 +33,7 @@ The export runs in a temporary directory, so it never overwrites a separate
 1. explicit `model_path` in settings;
 2. `$VALOAIM_MODELS_DIR`;
 3. `./models/`;
-4. the package `models/` directory.
+4. the repository `models/` directory.
 
 `.onnx` is preferred, then `.pt`. Class names come from ONNX metadata or the
 Ultralytics checkpoint; if neither is available, the eight Valorant classes are

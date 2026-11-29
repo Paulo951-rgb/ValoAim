@@ -339,6 +339,8 @@ class ApplicationController:
 
     def _process_loop(self) -> None:
         while not self._stop.is_set():
+            if self.max_frames is not None and self._frames >= self.max_frames:
+                break
             frame = self._slot.get(0.2)
             if frame is None:
                 if self._slot.closed:
