@@ -44,22 +44,22 @@ state bus, logging, meta, pipeline E2E, replay E2E, threaded runner, benchmark w
 | pipeline | static activation / moving / multi / disappear / reappear / resolution change (1 id) / 2000-frame session (≤2 ids) / no-hold gating / stale rejection | all pass |
 
 ### Benchmark (synthetic, CPU, 1280×720)
-Clean artifact: `benchmarks/bench-20261129-122625-868-e86a3652.json` (one
+Clean artifact: `benchmarks/bench-20261129-122832-147-b557f3df.json` (one
 representative run; FPS varies run-to-run on a shared CPU). All values below are
 measured, not estimated.
 
 | Scenario | Frames | Measured FPS | Det match | Activation | Ids | P50 ms |
 |---|---|---|---|---|---|---|
-| static | 300 | 149.2 | 1.000 | 0.99 | 1 | 2.41 |
-| moving | 400 | 146.2 | 1.000 | 1.00 | 1 | 2.42 |
-| multi | 400 | 143.4 | 1.000 | 1.00 | 3 | 2.69 |
-| direction_change | 400 | 148.5 | 1.000 | 1.00 | 1 | 2.41 |
-| partial_occlusion | 300 | 148.5 | 1.000 | 0.99 | 1 | 2.41 |
-| close_targets | 300 | 142.4 | 1.000 | 0.99 | 2 | 2.56 |
-| disappear | 200 | 150.8 | 1.000 | 0.29 | 1 | 2.21 |
-| reappear | 200 | 145.1 | 1.000 | 0.84 | 1 | 2.42 |
-| resolution_change | 300 | 121.5 | 1.000 | 0.99 | 1 | 2.42 |
-| long_session | 2000 | 145.6 | 0.973 | 1.00 | 2 | 2.54 |
+| static | 300 | 146.9 | 1.000 | 0.99 | 1 | 2.40 |
+| moving | 400 | 146.4 | 1.000 | 1.00 | 1 | 2.39 |
+| multi | 400 | 141.8 | 1.000 | 1.00 | 3 | 2.67 |
+| direction_change | 400 | 149.1 | 1.000 | 1.00 | 1 | 2.39 |
+| partial_occlusion | 300 | 146.6 | 1.000 | 0.99 | 1 | 2.39 |
+| close_targets | 300 | 141.5 | 1.000 | 0.99 | 2 | 2.55 |
+| disappear | 200 | 153.4 | 1.000 | 0.29 | 1 | 2.18 |
+| reappear | 200 | 148.7 | 1.000 | 0.84 | 1 | 2.39 |
+| resolution_change | 300 | 123.5 | 1.000 | 0.99 | 1 | 2.39 |
+| long_session | 2000 | 145.4 | 0.973 | 1.00 | 2 | 2.53 |
 
 Long-session match is 0.973 (3890/4000): the colour-blob detector fuses two
 same-coloured opponents into one blob while they overlap, so the second truth box is
