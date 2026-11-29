@@ -44,21 +44,22 @@ state bus, logging, meta, pipeline E2E, replay E2E, threaded runner, benchmark w
 | pipeline | static activation / moving / multi / disappear / reappear / resolution change (1 id) / 2000-frame session (≤2 ids) / no-hold gating / stale rejection | all pass |
 
 ### Benchmark (synthetic, CPU, 1280×720)
-Latest artifact in `benchmarks/` (one representative run; FPS varies run-to-run on a
-shared CPU). All values below are measured, not estimated.
+Clean artifact: `benchmarks/bench-20261129-122625-868-e86a3652.json` (one
+representative run; FPS varies run-to-run on a shared CPU). All values below are
+measured, not estimated.
 
 | Scenario | Frames | Measured FPS | Det match | Activation | Ids | P50 ms |
 |---|---|---|---|---|---|---|
-| static | 300 | 149.5 | 1.000 | 0.99 | 1 | 2.40 |
-| moving | 400 | 147.4 | 1.000 | 1.00 | 1 | 2.40 |
-| multi | 400 | 145.3 | 1.000 | 1.00 | 3 | 2.67 |
-| direction_change | 400 | 146.2 | 1.000 | 1.00 | 1 | 2.41 |
-| partial_occlusion | 300 | 148.0 | 1.000 | 0.99 | 1 | 2.41 |
-| close_targets | 300 | 144.3 | 1.000 | 0.99 | 2 | 2.55 |
-| disappear | 200 | 149.7 | 1.000 | 0.29 | 1 | 2.23 |
-| reappear | 200 | 150.0 | 1.000 | 0.84 | 1 | 2.39 |
-| resolution_change | 300 | 120.7 | 1.000 | 0.99 | 1 | 2.40 |
-| long_session | 2000 | 145.2 | 0.973 | 1.00 | 2 | 2.55 |
+| static | 300 | 149.2 | 1.000 | 0.99 | 1 | 2.41 |
+| moving | 400 | 146.2 | 1.000 | 1.00 | 1 | 2.42 |
+| multi | 400 | 143.4 | 1.000 | 1.00 | 3 | 2.69 |
+| direction_change | 400 | 148.5 | 1.000 | 1.00 | 1 | 2.41 |
+| partial_occlusion | 300 | 148.5 | 1.000 | 0.99 | 1 | 2.41 |
+| close_targets | 300 | 142.4 | 1.000 | 0.99 | 2 | 2.56 |
+| disappear | 200 | 150.8 | 1.000 | 0.29 | 1 | 2.21 |
+| reappear | 200 | 145.1 | 1.000 | 0.84 | 1 | 2.42 |
+| resolution_change | 300 | 121.5 | 1.000 | 0.99 | 1 | 2.42 |
+| long_session | 2000 | 145.6 | 0.973 | 1.00 | 2 | 2.54 |
 
 Long-session match is 0.973 (3890/4000): the colour-blob detector fuses two
 same-coloured opponents into one blob while they overlap, so the second truth box is

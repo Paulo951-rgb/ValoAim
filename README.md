@@ -87,7 +87,7 @@ Windows install: `scripts/install_windows.ps1` (Python 3.11+; no GPU assumed).
 
 - **Tests:** 157 passed.
 - **Validation:** 27/27 checks passed (`docs/validation-report.md`).
-- **Benchmark:** 120–151 measured FPS end-to-end (capture→detect→track→math),
+- **Benchmark:** 121–151 measured FPS end-to-end (capture→detect→track→math),
   detection match rate 1.000 on 9/10 scenarios and 0.973 over the 2000-frame
   long session; P50 total latency ≈ 2.4–2.7 ms (one representative run; see
   `benchmarks/`).
