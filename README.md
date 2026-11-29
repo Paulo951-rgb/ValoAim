@@ -27,7 +27,7 @@ unvalidated. Nothing is faked.
 | Target selection (auto / nearest / zone / lock) | **Implemented, tested** | `target/` |
 | Activation state machine (player-held) | **Implemented, tested** | `control/assist.py` |
 | Detection — colour blob | **Implemented, tested** | real CV on rendered frames |
-| Detection — YOLO ONNX | Post-processing **tested**; inference **not validated** | needs model + onnxruntime |
+| Detection — YOLO ONNX | CPU inference **tested with a generated ONNX fixture**; real-model accuracy **not validated** | `onnxruntime`; no model shipped |
 | Capture — synthetic | **Implemented, tested** | drives the whole pipeline |
 | Capture — image/video replay | **Implemented, tested** | seam for real game frames |
 | Capture — WGC / DXGI | **Not implemented / not validated** | raises explicit error |
@@ -110,7 +110,7 @@ claims about Windows, GPU inference, or the real game.
 
 `config/default.yaml` is generated and documented field-by-field in
 `docs/05-interface-contracts.md`. Loading never overwrites a file without first
-writing a timestamped `.bak`; the loader also returns a stable SHA-256 of the
+writing a timestamped `*.backup-*.yaml`; the loader also returns a stable SHA-256 of the
 effective config, which is embedded in every report.
 
 ## Coordinates, units, time
