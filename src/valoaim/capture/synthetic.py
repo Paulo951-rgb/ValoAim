@@ -178,6 +178,7 @@ class SyntheticSource(FrameSource):
         self._frame_id = 0
         self._opened = False
         self._info = SourceInfo(
+            kind="synthetic",
             name="synthetic",
             width=self.scenario.width,
             height=self.scenario.height,

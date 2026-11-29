@@ -35,6 +35,7 @@ def make_backend(
             candidate.path,
             input_size=settings.input_size,
             confidence_threshold=settings.confidence_threshold,
+            provider_preference=settings.onnx_provider,
         )
     if not _ultralytics_available():
         sibling = candidate.path.with_suffix(".onnx")
@@ -43,6 +44,7 @@ def make_backend(
                 sibling,
                 input_size=settings.input_size,
                 confidence_threshold=settings.confidence_threshold,
+                provider_preference=settings.onnx_provider,
             )
         raise ModelLoadError(
             "the selected model is a PyTorch .pt checkpoint but ultralytics/torch are not installed. "

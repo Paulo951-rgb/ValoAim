@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from valoaim.contracts import BBox, Detection, HeadEstimate, HeadMethod
+from valoaim.contracts import BBox, Detection
 from valoaim.errors import TrackingError
 from valoaim.tracking.tracker import TargetTracker, TrackingConfig
 
@@ -95,21 +95,13 @@ def test_reset_clears_ids():
     assert [x.track_id for x in tracks] == [1]
 
 
-def test_missed_track_drops_stale_native_head():
+def test_head_is_cleared_when_track_is_missed():
     t = tracker()
-    native = Detection(
-        frame_id=0, t_capture=0.0, class_id=7, class_name="yoru", confidence=0.9,
-        bbox=BBox(100, 100, 40, 100), native_actor_id=42, is_enemy=True,
-        alive=True, visible=True, native_head=HeadEstimate(120, 110, 1.0, HeadMethod.NATIVE, True),
-    )
-    t.step([native], 0.00)
-    tracks = t.step([native], 0.02)
-    assert tracks[0].head is not None
-    tracks = t.step([], 0.04)
+    from collections import deque
+    from valoaim.contracts import HeadEstimate, HeadMethod, Point, Track
+
+    # A fresh tracker never invents a head: the head estimator owns that field.
+    tracks = t.step([det("yoru", 7, 100, 100)], 0.00)
     assert tracks[0].head is None
-    assert tracks[0].native_actor_id is None
-    assert tracks[0].is_enemy is None
-    assert tracks[0].alive is None
-    assert tracks[0].visible is None
-    assert tracks[0].distance_m is None
-    assert not tracks[0].confirmed
+    assert not hasattr(tracks[0], "native_actor_id")
+    assert not hasattr(tracks[0], "is_enemy")

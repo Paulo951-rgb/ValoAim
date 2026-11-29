@@ -1,5 +1,5 @@
-"""Targeting layer."""
+"""Crosshair analysis layer."""
 
-from valoaim.targeting.evaluator import TargetConfig, TargetEvaluator
+from valoaim.targeting.evaluator import CrosshairAnalyzer, CrosshairConfig
 
-__all__ = ["TargetConfig", "TargetEvaluator"]
+__all__ = ["CrosshairAnalyzer", "CrosshairConfig"]

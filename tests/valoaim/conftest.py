@@ -18,15 +18,28 @@ def model_dir() -> Path:
 
 @pytest.fixture()
 def real_onnx(model_dir: Path) -> Path:
-    path = model_dir / "best.onnx"
+    import os
+
+    env = os.environ.get("VALOAIM_TEST_MODEL")
+    path = Path(env) if env else model_dir / "best.onnx"
     if not path.is_file():
-        pytest.skip("models/best.onnx not present; real-model test skipped")
+        pytest.skip("real ONNX model not present; set VALOAIM_TEST_MODEL or add models/best.onnx")
     return path
 
 
 @pytest.fixture()
 def dataset_images() -> Path:
-    path = Path("/tmp/vcd/dataset/valorant-char-detection.v2i.yolov11/valid/images")
-    if not path.is_dir():
-        pytest.skip("external validation dataset not present")
-    return path
+    import os
+
+    env = os.environ.get("VALOAIM_TEST_DATASET")
+    candidates = []
+    if env:
+        candidates.append(Path(env))
+    candidates.extend([
+        Path("/tmp/vcd_data/dataset/valorant-char-detection.v3i.yolov11/test/images"),
+        Path("/tmp/vcd/dataset/valorant-char-detection.v2i.yolov11/valid/images"),
+    ])
+    for path in candidates:
+        if path.is_dir():
+            return path
+    pytest.skip("external validation dataset not present; set VALOAIM_TEST_DATASET")

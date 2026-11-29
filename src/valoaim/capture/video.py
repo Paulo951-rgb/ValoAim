@@ -24,7 +24,7 @@ class VideoSource(FrameSource):
         self._single: Path | None = None
         self._frame_id = 0
         self._fps = 0.0
-        self._info = SourceInfo(name="video", width=0, height=0, fps=0.0, is_live=False, detail=str(self.path))
+        self._info = SourceInfo(kind="video", name="video", width=0, height=0, fps=0.0, is_live=False, detail=str(self.path))
 
     @property
     def info(self) -> SourceInfo:
@@ -45,8 +45,8 @@ class VideoSource(FrameSource):
                 raise CaptureError(f"cannot read image {self._images[0]}")
             height, width = first.shape[:2]
             self._info = SourceInfo(
-                name="video", width=width, height=height, fps=0.0, is_live=False,
-                detail=f"{len(self._images)} images from {self.path}",
+                kind="video", name="video", width=width, height=height, fps=0.0,
+                is_live=False, detail=f"{len(self._images)} images from {self.path}",
             )
             return self._info
         if self.path.suffix.lower() in _IMAGE_SUFFIXES:
@@ -56,7 +56,8 @@ class VideoSource(FrameSource):
             self._single = self.path
             height, width = image.shape[:2]
             self._info = SourceInfo(
-                name="video", width=width, height=height, fps=0.0, is_live=False, detail=str(self.path)
+                kind="video", name="video", width=width, height=height, fps=0.0,
+                is_live=False, detail=str(self.path)
             )
             return self._info
         capture = cv2.VideoCapture(str(self.path))
@@ -67,7 +68,8 @@ class VideoSource(FrameSource):
         width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
         height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
         self._info = SourceInfo(
-            name="video", width=width, height=height, fps=self._fps, is_live=False, detail=str(self.path)
+            kind="video", name="video", width=width, height=height, fps=self._fps,
+            is_live=False, detail=str(self.path)
         )
         return self._info
 

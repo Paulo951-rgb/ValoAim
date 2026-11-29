@@ -1,121 +1,141 @@
-"""Target evaluation: one valid enemy head inside the activation radius.
+"""Crosshair analysis: nearest head, distance variation and tracking stability.
 
-This module knows nothing about the GUI or the game transport. It consumes tracks
-that already carry a head estimate and returns an explicit ``TargetState``.
+This module is a pure observer. It never produces a mouse movement or a game
+command; it only measures what the latest tracks show relative to the crosshair.
 """
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
+from statistics import median
 
-from valoaim.contracts import Point, TargetState, Track
+from valoaim.contracts import CrosshairAnalysis, Point, Track
 
 
 @dataclass(frozen=True, slots=True)
-class TargetConfig:
-    activation_radius_px: float = 220.0
-    max_distance_m: float = 40.0
-    min_head_confidence: float = 0.30
-    require_enemy: bool = False
-    require_visible: bool = False
-    lock_ms: float = 200.0
+class CrosshairConfig:
+    min_head_confidence: float = 0.20
+    stability_window: int = 30
     switch_margin_px: float = 24.0
+    require_confirmed: bool = True
+    distance_window_s: float = 0.75
 
 
-class TargetEvaluator:
-    def __init__(self, config: TargetConfig | None = None) -> None:
-        self.config = config or TargetConfig()
+class CrosshairAnalyzer:
+    def __init__(self, config: CrosshairConfig | None = None) -> None:
+        self.config = config or CrosshairConfig()
         self._current_id: int | None = None
-        self._lock_until: float = 0.0
+        self._head_history: dict[int, deque[Point]] = {}
+        self._distance_history: dict[int, deque[tuple[float, float]]] = {}
 
     def reset(self) -> None:
         self._current_id = None
-        self._lock_until = 0.0
+        self._head_history.clear()
+        self._distance_history.clear()
 
-    def _reject_reason(self, track: Track, distance: float) -> str | None:
-        if not track.confirmed:
-            return "not_confirmed"
+    def prune(self, active_ids: set[int]) -> None:
+        for track_id in list(self._head_history):
+            if track_id not in active_ids:
+                self._head_history.pop(track_id, None)
+                self._distance_history.pop(track_id, None)
+
+    def _eligible(self, track: Track) -> bool:
         if track.head is None:
-            return "no_head"
+            return False
         if track.head.confidence < self.config.min_head_confidence:
-            return "head_unreliable"
-        if track.alive is False:
-            return "dead"
-        if self.config.require_visible and track.visible is not True:
-            return "not_visible"
-        if track.visible is False:
-            return "not_visible"
-        if track.is_enemy is False:
-            return "ally"
-        if track.is_bot is False:
-            return "not_bot"
-        if self.config.require_enemy and track.is_enemy is not True:
-            return "team_unknown"
-        if track.native_actor_id is not None and track.distance_m is None:
-            return "distance_unknown"
-        if track.distance_m is not None and track.distance_m > self.config.max_distance_m:
-            return "too_far"
-        if distance > self.config.activation_radius_px:
-            return "out_of_radius"
-        return None
+            return False
+        if self.config.require_confirmed and not track.confirmed:
+            return False
+        return True
 
-    def evaluate(
+    def _stability(self, track: Track) -> float | None:
+        history = self._head_history.get(track.track_id)
+        if not history:
+            return None
+        samples = len(history)
+        if samples < 2:
+            position_stability = 0.5
+        else:
+            mx = median(point.x for point in history)
+            my = median(point.y for point in history)
+            mean_dev = sum(((point.x - mx) ** 2 + (point.y - my) ** 2) ** 0.5 for point in history) / samples
+            diagonal = max(1.0, (track.bbox.w ** 2 + track.bbox.h ** 2) ** 0.5)
+            jitter_ratio = mean_dev / (0.5 * diagonal)
+            position_stability = max(0.0, min(1.0, 1.0 - 2.0 * jitter_ratio))
+        denominator = max(1, track.hits + track.missed)
+        hit_ratio = max(0.0, min(1.0, track.hits / denominator))
+        return 0.6 * position_stability + 0.4 * hit_ratio
+
+    def _distance_delta(self, track_id: int, distance: float, t_capture: float) -> tuple[float | None, int]:
+        history = self._distance_history.setdefault(track_id, deque(maxlen=120))
+        history.append((t_capture, distance))
+        cutoff = t_capture - self.config.distance_window_s
+        while len(history) > 2 and history[0][0] < cutoff:
+            history.popleft()
+        samples = len(history)
+        if samples < 2:
+            return None, samples
+        first_t, first_d = history[0]
+        last_t, last_d = history[-1]
+        span = last_t - first_t
+        if span <= 1e-6:
+            return None, samples
+        return (last_d - first_d) / span, samples
+
+    def analyze(
         self,
         tracks: list[Track],
         crosshair: Point,
         t_capture: float,
-    ) -> TargetState:
+    ) -> CrosshairAnalysis:
+        active_ids = {track.track_id for track in tracks}
+        self.prune(active_ids)
         candidates: list[tuple[Track, float]] = []
         for track in tracks:
             if track.head is None:
                 continue
-            distance = crosshair.distance_to(track.head.point)
-            if self._reject_reason(track, distance) is not None:
+            self._head_history.setdefault(
+                track.track_id, deque(maxlen=self.config.stability_window)
+            ).append(track.head.point)
+            if not self._eligible(track):
                 continue
-            candidates.append((track, distance))
+            candidates.append((track, crosshair.distance_to(track.head.point)))
 
         if not candidates:
             reason = "target_lost" if self._current_id is not None else "no_target"
             self._current_id = None
-            return TargetState(valid=False, t_capture=t_capture, reason=reason)
+            return CrosshairAnalysis(crosshair=crosshair, t_capture=t_capture, reason=reason)
 
         by_id = {track.track_id: (track, distance) for track, distance in candidates}
-        chosen: tuple[Track, float] | None = None
-        reason = "selected"
-
-        current = by_id.get(self._current_id) if self._current_id is not None else None
         nearest = min(candidates, key=lambda item: item[1])
-        if current is not None and t_capture < self._lock_until:
-            chosen = current
-            reason = "locked"
-        elif current is not None:
-            # Keep the current target unless another one is clearly closer.
-            if nearest[0].track_id != current[0].track_id and nearest[1] + self.config.switch_margin_px < current[1]:
-                chosen = nearest
-                reason = "switched"
-            else:
-                chosen = current
-                reason = "kept"
-        else:
+        current = by_id.get(self._current_id) if self._current_id is not None else None
+        if current is None:
             chosen = nearest
-            if self._current_id is not None:
-                reason = "switched"
+            reason = "selected"
+        elif nearest[0].track_id != current[0].track_id and (
+            nearest[1] + self.config.switch_margin_px < current[1]
+        ):
+            chosen = nearest
+            reason = "switched"
+        else:
+            chosen = current
+            reason = "kept"
 
         track, distance = chosen
         assert track.head is not None
-        if track.track_id != self._current_id:
-            self._current_id = track.track_id
-            self._lock_until = t_capture + self.config.lock_ms / 1000.0
-        return TargetState(
-            valid=True,
+        self._current_id = track.track_id
+        delta, samples = self._distance_delta(track.track_id, distance, t_capture)
+        return CrosshairAnalysis(
+            crosshair=crosshair,
             t_capture=t_capture,
             track_id=track.track_id,
-            head=track.head,
-            distance_px=float(distance),
-            distance_m=track.distance_m,
-            reason=reason,
             class_name=track.class_name,
-            native_actor_id=track.native_actor_id,
-            is_bot=track.is_bot,
-            visible=track.visible,
+            head=track.head,
+            detection_confidence=track.confidence,
+            distance_px=float(distance),
+            distance_delta_px_s=delta,
+            stability=self._stability(track),
+            samples=samples,
+            reason=reason,
         )
