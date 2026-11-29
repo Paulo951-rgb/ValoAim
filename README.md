@@ -35,7 +35,7 @@ unvalidated. Nothing is faked.
 | Aim sink — game input API | **Not implemented / not validated** | needs the official API spec |
 | Metrics, async runner, staleness rejection | **Implemented, tested** | `metrics/`, `runner.py` |
 | Validation + reproducible benchmark | **Implemented, run** | `docs/validation-report.md`, `benchmarks/` |
-| GUI | Not built | UI must be validated with a display; not faked here |
+| GUI (PySide6) | **Implemented, tested offscreen** | `gui/`; 8 pages, live metrics, config editor, benchmarks; not visually validated on Windows |
 
 ## Architecture
 
@@ -63,13 +63,21 @@ detection and counted. See `docs/04-architecture-detailed.md`.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,gui,onnx]"
 pytest -q
 python -m aimlab.cli validate
 python -m aimlab.cli benchmark
 ```
 
 Windows install: `scripts/install_windows.ps1` (Python 3.11+; no GPU assumed).
+
+Desktop app:
+
+```bash
+python -m aimlab.gui
+```
+
+On Linux headless use `QT_QPA_PLATFORM=offscreen`; the Qt runtime also needs `libEGL` (see `docs/09-gui-desktop.md`).
 
 ## Commands
 
@@ -81,11 +89,12 @@ Windows install: `scripts/install_windows.ps1` (Python 3.11+; no GPU assumed).
 | `python -m aimlab.cli scenarios` | List the 10 mandatory scenarios |
 | `python -m aimlab.cli run static --frames 300` | Run one scenario, print its report |
 | `python -m aimlab.cli hardware` | Detected CPU/RAM/ONNX providers |
+| `python -m aimlab.gui` | PySide6 desktop app (Dashboard, Capture, Detection, Tracking, Aim Controller, Settings, Logs, Benchmark) |
 | `python -m aimlab.cli config-default` | Write `config/default.yaml` |
 
 ## Measured results (this environment, CPU only, 1280×720 synthetic)
 
-- **Tests:** 157 passed.
+- **Tests:** 184 passed (175 headless + 9 GUI/offscreen).
 - **Validation:** 27/27 checks passed (`docs/validation-report.md`).
 - **Benchmark:** 141–153 measured FPS end-to-end (capture→detect→track→math),
   detection match rate 1.000 on 9/10 scenarios and 0.973 over the 2000-frame
@@ -119,7 +128,8 @@ Full field-by-field contracts: `docs/05-interface-contracts.md`.
 src/aimlab/
   contracts.py errors.py clock.py geometry.py meta.py system.py pipeline.py runner.py cli.py
   config/ detection/ capture/ preprocess/ sim/ tracking/ head/ target/ math/
-  control/ metrics/ state/ validation/ benchmark/ logging/
+  control/ metrics/ state/ validation/ benchmark/ logging/ gui/
+tests/gui (PySide6, offscreen)
 tests/unit  tests/synthetic  tests/replay
 config/default.yaml   docs/   benchmarks/   scripts/
 ```
@@ -143,7 +153,9 @@ config/default.yaml   docs/   benchmarks/   scripts/
    from the first frame keeps the anatomical bias.
 7. No GPU/VRAM telemetry here, so those metrics are reported as `None`, never
    fabricated.
-8. The GUI is not built (no display); the CLI exposes all measurements.
+8. The GUI is implemented and tested offscreen on Linux; it has not been visually
+   validated on a Windows 11 display or at non-100% DPI scaling. WGC/DXGI capture
+   and the official game API remain blocked in the GUI exactly as in the CLI.
 9. All benchmark numbers are from the synthetic harness on Linux CPU.
 
 Defects found and fixed during the quality audit (with exact before/after
@@ -159,4 +171,5 @@ measurements) are listed in `docs/quality-audit.md`.
 4. Re-run `aimlab validate` and `aimlab benchmark` on target; compare to
    `docs/06-detection-model-comparison.md`.
 
-See `docs/08-final-status.md` for the precise done/not-done matrix.
+See `docs/08-final-status.md` for the precise done/not-done matrix, `docs/09-gui-desktop.md`
+for the desktop architecture, and `docs/10-packaging-windows.md` for packaging.

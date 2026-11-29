@@ -1,11 +1,12 @@
 {
   "meta": {
-    "timestamp": "2026-11-29T12:27:27Z",
-    "git_sha": "470d5f1a875542e583fc512ec7920c01dc2d84f7",
-    "git_dirty": false,
+    "timestamp": "2026-11-29T13:00:45Z",
+    "git_sha": "58685f92b7d919e0aa2ab91d3e4148062dfbea59",
+    "git_dirty": true,
     "version": "0.1.0",
-    "config_hash": "1484d70d37ba20e7722a07238aedf010dfa401bf02c733ac8f9991ec1926a9e0",
+    "config_hash": "96b3ccf987028e9d19c8b43ce7c95165c800c42b55f424824dcff6208a8c5ea9",
     "config": {
+      "version": 1,
       "capture": {
         "source": "synthetic",
         "width": 1280,
@@ -108,8 +109,14 @@
       "hardware": {
         "cpu_count": 4,
         "ram_total_mb": 15990.5,
-        "onnx_providers": [],
-        "selected_providers": [],
+        "onnx_providers": [
+          "AzureExecutionProvider",
+          "CPUExecutionProvider"
+        ],
+        "selected_providers": [
+          "CPUExecutionProvider",
+          "AzureExecutionProvider"
+        ],
         "has_cuda": false,
         "has_directml": false
       }
@@ -125,7 +132,7 @@
       "PIL": "13.0.0",
       "yaml": "6.0.4",
       "pytest": "9.2.0",
-      "onnxruntime": "missing"
+      "onnxruntime": "1.32.0"
     }
   },
   "summary": {

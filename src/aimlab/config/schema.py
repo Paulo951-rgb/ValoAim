@@ -133,6 +133,7 @@ class LoggingConfig(_Base):
 
 
 class AppConfig(_Base):
+    version: int = Field(1, ge=1, description="Configuration schema version; used for migrations.")
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     detection: DetectionConfig = Field(default_factory=DetectionConfig)
     tracking: TrackingConfig = Field(default_factory=TrackingConfig)

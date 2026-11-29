@@ -18,12 +18,13 @@ corrections leave the system only through `AimSink`; the official game input ada
 
 ## Commands
 ```bash
-pytest -q                                   # 110 tests
+pytest -q                                   # 184 tests (175 headless + 9 GUI)
 python -m aimlab.cli validate               # 26 checks -> docs/validation-report.*
 python -m aimlab.cli benchmark              # 10 scenarios -> benchmarks/bench-*
 python -m aimlab.cli controllers            # -> docs/controller-comparison.md
 python -m aimlab.cli run static --frames 60
 python -m aimlab.cli hardware
+python -m aimlab.gui                        # desktop app (QT_QPA_PLATFORM=offscreen on headless Linux)
 ```
 
 ## Layout
@@ -32,8 +33,10 @@ python -m aimlab.cli hardware
 - `evaluation.py` — scenario measurement vs ground truth (used by validation+bench).
 - `sim/scenarios.py` — the 10 mandatory scenarios.
 - `capture/synthetic.py`, `capture/replay.py` — real frame producers; `windows.py` stubs.
-- `detection/color_blob.py` — real CV for synthetic; `yolo_onnx.py` — adapter, post-proc tested.
+- `detection/color_blob.py` — real CV for synthetic; `yolo_onnx.py` — adapter, post-proc and fixture inference tested.
+- `gui/` — PySide6 desktop app; `RunWorker`/`BenchmarkWorker` run off the GUI thread; all displayed metrics come from real snapshots.
 
 ## Environment of record
 Headless Linux, CPU only, no display/GPU/game. Benchmark numbers are synthetic Linux
-CPU numbers; re-measure on the Windows target before quoting them.
+CPU numbers; re-measure on the Windows target before quoting them. GUI tests use the
+offscreen Qt platform; Windows visual/DPI validation remains open.

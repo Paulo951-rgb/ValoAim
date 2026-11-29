@@ -1,3 +1,4 @@
+version: 1
 capture:
   source: synthetic
   width: 1280

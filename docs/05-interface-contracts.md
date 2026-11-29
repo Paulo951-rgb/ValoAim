@@ -213,7 +213,30 @@ Collectors: `latency_total/capture/detect/math`, `capture_rate`, `detect_rate`,
 `resources`, counters `dropped_stale/dropped_queue/errors/frames`.
 `snapshot(target, assist_state, n_detections, n_tracks) -> MetricsSnapshot`.
 
-## 3. Error taxonomy (`errors.py`)
+## 3. GUI contracts (`gui/`)
+
+```python
+AimLabController(config_path: Path | None)
+  signals: preview(Frame, ProcessResult), stats(MetricsSnapshot, ProcessResult|None),
+           source_info(SourceInfo), error(str), run_state_changed(bool, str)
+  start(source_name, scenario_name="multi", replay_path="", hold=True, max_frames=None)
+  stop() -> None
+  set_hold(bool) -> None
+  set_config(AppConfig, save=True) -> Path | None   # atomic save + backup
+  reload_config() -> AppConfig
+  diagnostic_report() -> dict
+```
+
+`RunWorker` owns the pipeline and source inside a `QThread`. `BenchmarkWorker`
+emits `progress(str,int,int)`, `result(ScenarioReport)`, `error(str)` and
+`benchmark_finished(dict)`. Both close their resources in `finally`. No GUI page
+calls `read()`, `detect()` or `process_frame()` on the GUI thread.
+
+`SourceInfo` fields: `name, width, height, fps, is_live, validated_here,
+validated_on_target`. A Windows backend that is not validated raises
+`NotValidatedOnTargetError` from `open()`; it never returns synthetic frames.
+
+## 4. Error taxonomy (`errors.py`)
 
 | Error | Raised by | Meaning |
 |---|---|---|
@@ -231,7 +254,7 @@ Collectors: `latency_total/capture/detect/math`, `capture_rate`, `detect_rate`,
 Callers catch the specific subclass, never the base `AimLabError`, unless treating
 all failures uniformly.
 
-## 4. Configuration (`config/schema.py`)
+## 5. Configuration (`config/schema.py`)
 
 All models use `extra="forbid"`. Every field has a description in the schema.
 
@@ -244,6 +267,7 @@ All models use `extra="forbid"`. Every field has a description in the schema.
 | `target` | `mode, zone_radius_px, max_dist_px, lock_ms, w_distance, w_confidence, w_stability, switch_margin` |
 | `math` | `controller, kp, ki, kd, integral_clamp, deadzone_px, max_step_px, max_speed_px_s, curve, fov_h_deg, fov_v_deg, counts_per_degree` |
 | `control` | `backend, require_player_hold, max_counts_per_tick, endpoint` |
+| `version` | integer schema version; missing is treated as 1, future versions are rejected |
 | `performance` | `analysis_fps, metrics_window` |
 | `logging` | `level, file` (`file=""` disables the file handler) |
 
@@ -254,7 +278,7 @@ All models use `extra="forbid"`. Every field has a description in the schema.
 - `ensure_default_config(path)` creates a documented default if absent;
 - `config_hash(cfg) -> str` stable SHA-256 of the canonical JSON.
 
-## 5. Report schemas
+## 6. Report schemas
 
 `docs/validation-report.json`:
 ```
@@ -271,4 +295,6 @@ All models use `extra="forbid"`. Every field has a description in the schema.
 det_matched, det_match_rate, det_mean_iou, activation_fraction,
 frames_with_target_fraction, unique_confirmed_ids, id_stability, n_stale,
 latency_total_ms, latency_detect_ms, latency_capture_ms, latency_math_ms,
-final_assist_state, final_target_valid, notes`.
+final_assist_state, final_target_valid, id_switches, fragmentation,
+false_positive_frames, false_negative_frames, track_continuity, position_error_px,
+association_accuracy, notes`.

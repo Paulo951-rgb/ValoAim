@@ -40,6 +40,7 @@ class ThreadedRunner:
     def _capture(self) -> None:
         i = 0
         try:
+            self.pipeline.open()
             self.source.open()
             while not self._stop.is_set():
                 if self.max_frames is not None and i >= self.max_frames:
@@ -64,29 +65,32 @@ class ThreadedRunner:
             self._done.set()
 
     def _worker(self) -> None:
-        while not self._stop.is_set():
-            frame = self.slot.get()
-            if frame is None:
-                if self._done.is_set() and self.slot.peek() is None:
-                    break
-                time.sleep(0.001)
-                continue
-            try:
-                result = self.pipeline.process_frame(frame)
-                self.processed += 1
-                self.snapshots.publish(self.pipeline.snapshot())
-                if self.event_logger is not None:
-                    self.event_logger.log(
-                        "frame",
-                        t_capture=result.t_capture,
-                        state=result.assist_state.value,
-                        target=(result.target.track_id if result.target and result.target.valid else None),
-                        n_det=len(result.detections),
-                        dropped_stale=result.dropped_stale,
-                    )
-            except Exception:
-                self.pipeline.metrics.errors += 1
-                _log.exception("processing failed for frame seq=%s", frame.seq)
+        try:
+            while not self._stop.is_set():
+                frame = self.slot.get()
+                if frame is None:
+                    if self._done.is_set() and self.slot.peek() is None:
+                        break
+                    time.sleep(0.001)
+                    continue
+                try:
+                    result = self.pipeline.process_frame(frame)
+                    self.processed += 1
+                    self.snapshots.publish(self.pipeline.snapshot())
+                    if self.event_logger is not None:
+                        self.event_logger.log(
+                            "frame",
+                            t_capture=result.t_capture,
+                            state=result.assist_state.value,
+                            target=(result.target.track_id if result.target and result.target.valid else None),
+                            n_det=len(result.detections),
+                            dropped_stale=result.dropped_stale,
+                        )
+                except Exception:
+                    self.pipeline.metrics.errors += 1
+                    _log.exception("processing failed for frame seq=%s", frame.seq)
+        finally:
+            self.pipeline.close()
 
     def run(self, join_timeout: float = 30.0) -> int:
         self._stop.clear()

@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-pip install -e ".[dev]"
-pytest -q
+pip install -e ".[dev,gui,onnx]"
+QT_QPA_PLATFORM=offscreen pytest -q
 python -m aimlab.cli validate
 python -m aimlab.cli benchmark
 echo "Setup complete."

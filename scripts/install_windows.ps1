@@ -15,11 +15,12 @@ if ([version]$ver -lt [version]"3.11") { throw "Python 3.11+ required (found $ve
 
 if (-not (Test-Path ".venv")) { python -m venv .venv }
 & .\.venv\Scripts\python.exe -m pip install --upgrade pip
-& .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+& .\.venv\Scripts\python.exe -m pip install -e ".[dev,gui,windows]"
 
 Write-Host "Optional ONNX Runtime for the YOLO backend:" -ForegroundColor Yellow
 Write-Host "  .\.venv\Scripts\python.exe -m pip install -e `".[onnx]`""
 
 & .\.venv\Scripts\python.exe -m pytest -q
 Write-Host "Install complete. Activate with: .\.venv\Scripts\Activate.ps1" -ForegroundColor Green
-Write-Host "Then run: python -m aimlab.cli validate" -ForegroundColor Green
+Write-Host "Then run the desktop app: python -m aimlab.gui" -ForegroundColor Green
+Write-Host "CLI validation: python -m aimlab.cli validate" -ForegroundColor Green

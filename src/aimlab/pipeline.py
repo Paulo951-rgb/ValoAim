@@ -101,6 +101,14 @@ class Pipeline:
         self._last_t: float | None = None
         self._last_result: ProcessResult | None = None
 
+    def open(self) -> None:
+        """Acquire detector resources (model/session). Idempotent at caller level."""
+        self.detector.open()
+
+    def close(self) -> None:
+        """Release detector resources. Safe to call after a failed open()."""
+        self.detector.close()
+
     def reset(self) -> None:
         self.tracker.reset()
         self.head.reset()
@@ -224,8 +232,9 @@ class Pipeline:
     def run(self, source, max_frames: int | None = None, realtime: bool = False,
             on_result: Callable[[ProcessResult], None] | None = None) -> list[ProcessResult]:
         results: list[ProcessResult] = []
-        source.open()
         try:
+            self.open()
+            source.open()
             i = 0
             while True:
                 if max_frames is not None and i >= max_frames:
@@ -245,6 +254,7 @@ class Pipeline:
                 i += 1
         finally:
             source.close()
+            self.close()
         return results
 
 

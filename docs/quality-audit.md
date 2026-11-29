@@ -158,7 +158,7 @@ silently replaced the first backup.
 3. **Fast motion:** above the measured limits (table in §5), ids fragment.
 4. **YOLO inference:** post-processing is tested; no model/runtime is available here.
 5. **Windows capture/input:** adapters raise `NotValidatedOnTargetError`; no claim.
-6. **GUI:** not built (no display); the CLI exposes every measurement.
+6. **GUI:** built and tested offscreen; visual/DPI validation on Windows remains open.
 
 ## Reproduction
 

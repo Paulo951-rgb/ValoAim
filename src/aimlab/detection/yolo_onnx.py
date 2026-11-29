@@ -145,6 +145,10 @@ class YoloOnnxDetector(Detector):
         except Exception as exc:  # pragma: no cover - depends on model
             raise DetectionError(f"failed to load ONNX model {self.model_path}: {exc}") from exc
 
+    def close(self) -> None:
+        self._session = None
+        self._input_name = ""
+
     def detect(self, frame: Frame) -> list[Detection]:
         if self._session is None:
             raise DetectionError("YoloOnnxDetector.detect called before open()")

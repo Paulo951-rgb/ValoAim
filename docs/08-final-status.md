@@ -9,11 +9,12 @@ inference, or the real game until re-measured on target.
 ## Delivered
 
 - `src/aimlab/` — 15 subpackages, typed contracts, pipeline, async runner, CLI.
-- `tests/` — 157 tests (unit + synthetic + replay).
+- `tests/` — 184 tests (unit + synthetic + replay + GUI/offscreen).
 - `config/default.yaml` — generated, documented, hash-stable.
-- `docs/01..08` — audit, proposed architecture, blocking questions, detailed
+- `docs/01..10` — audit, proposed architecture, blocking questions, detailed
   architecture, interface contracts, detection comparison, controller comparison,
-  this status, plus `docs/quality-audit.md` (defects found and fixed).
+  this status, GUI architecture, packaging, plus `docs/quality-audit.md`.
+- `packaging/` — PyInstaller spec, portable-zip build script and WiX MSI script.
 - `docs/validation-report.{md,json}` — 27 automatic checks.
 - `benchmarks/bench-*.{json,md}` — 10 scenarios, reproducible metadata.
 - `scripts/` — install/run for Windows and Linux.
@@ -22,14 +23,16 @@ inference, or the real game until re-measured on target.
 
 ### Automated tests
 ```
-157 passed
+184 passed
 ```
 Covers contracts, config backup/hash, controllers, aim engine, analysis, Kalman
 (including resolution rescale), ByteTrack (fast motion, time-based loss, occlusion
 re-identification, merge survival), head (including shape completion), target,
 preprocess, synthetic scene, scenarios, capture, detection (blob + YOLO
 post-processing incl. class filter/clip/per-class NMS), assist machine, metrics,
-state bus, logging, meta, pipeline E2E, replay E2E, threaded runner, benchmark writer.
+state bus, logging, meta, pipeline E2E, replay E2E, threaded runner, benchmark writer,
+ONNX model inspection + fixture inference, diagnostics redaction, and the PySide6
+window/live worker/config/simulation/logs/benchmark GUI paths.
 
 ### Automatic validation — 27/27 passed
 `docs/validation-report.md`. Highlights:
@@ -112,7 +115,7 @@ Full evidence is in `docs/quality-audit.md`. Summary:
 | Async architecture + staleness | **Done** | threaded runner + stale check |
 | Metrics P50/P95/P99 + CPU/RAM | **Done** | benchmark |
 | GPU/VRAM metrics | **Not available** | reported as `None` |
-| GUI (10 tabs) | **Not done** | no display; CLI exposes data |
+| GUI (8 pages) | **Done, tested offscreen** | live pipeline worker, config editor, benchmarks; Windows display/DPI not validated |
 | Config persistence + backup + hash | **Done** | tests |
 | 10 real scenarios | **Done (synthetic)** | benchmark |
 | End-to-end on real game | **Not done** | needs Windows target + game |
@@ -124,12 +127,13 @@ Full evidence is in `docs/quality-audit.md`. Summary:
 - No claim of Windows/GPU performance; numbers are Linux CPU synthetic.
 - No claim that the colour-blob detector detects people; it does not.
 - No fabricated GPU/VRAM numbers.
-- No GUI screenshots or "demo" presented as a working product.
+- No fabricated GUI screenshots; the GUI is real and tested offscreen, but its Windows
+  visual/DPI behaviour is not yet validated.
 
 ## Reproduce everything
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev,gui,onnx]"
 pytest -q
 python -m aimlab.cli validate
 python -m aimlab.cli benchmark
@@ -148,6 +152,7 @@ python -m aimlab.cli controllers
 5. **Input:** implement `control/game_api.py` against the documented API; verify the
    command actually moves the in-game crosshair.
 6. **End-to-end:** run the 12-step validation from the brief and record each step.
-7. **GUI:** build the 10-tab UI on `MetricsSnapshot`; validate with a display.
+7. **GUI:** validate the implemented desktop UI on a Windows 11 display and at
+   non-100% DPI; build the PyInstaller zip and MSI with `packaging/`.
 8. **Re-run** `aimlab validate` and `aimlab benchmark` on target and replace the
    synthetic tables above with target numbers.
